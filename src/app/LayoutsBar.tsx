@@ -2,6 +2,7 @@ import { ArrowLeft, Copy, Ellipsis, Pencil, Plus, Trash } from 'lucide-react';
 import { useState } from 'react';
 import { useActiveRoom } from '../store/selectors';
 import { useStore } from '../store/store';
+import { ConfirmDialog } from './ConfirmDialog';
 import { RenameInput } from './inputs';
 import { Menu, MenuItem } from './Menu';
 
@@ -9,6 +10,7 @@ import { Menu, MenuItem } from './Menu';
 export function LayoutsBar() {
   const room = useActiveRoom();
   const [editing, setEditing] = useState<string | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState(false);
   if (!room) return null;
   const s = useStore.getState;
   const active = room.layouts.find((l) => l.id === room.activeLayoutId);
@@ -35,9 +37,21 @@ export function LayoutsBar() {
         <div className="app-menu-sep" />
         <MenuItem
           icon={<Trash size={16} />} label="Delete layout" danger testId="layout-delete" disabled={room.layouts.length <= 1}
-          onClick={() => active && confirm(`Delete layout "${active.name}"?`) && s().deleteLayout(active.id)}
+          onClick={() => active && setConfirmDelete(true)}
         />
       </Menu>
+      <ConfirmDialog
+        open={confirmDelete && !!active}
+        title={active ? `Delete layout "${active.name}"?` : 'Delete layout?'}
+        message="All furniture placements in this layout will be removed."
+        confirmLabel="Delete"
+        danger
+        onCancel={() => setConfirmDelete(false)}
+        onConfirm={() => {
+          setConfirmDelete(false);
+          if (active) s().deleteLayout(active.id);
+        }}
+      />
     </nav>
   );
 }

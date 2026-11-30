@@ -28,8 +28,14 @@ export function OrbitRig({ bounds, enabled, top }: { bounds: Bounds; enabled: bo
     const dist = (span * 1.25 + 2) * Math.max(1, 0.8 / aspect); // back off in narrow panes (split / compare)
     const k = dist / Math.hypot(0.7, 0.9, 1);
     camera.position.set(cx + 0.7 * k, 0.9 * k, cz + 1 * k);
-    controls.current?.target.set(cx, 0.5, cz);
-    controls.current?.update();
+    const c = controls.current;
+    if (c) {
+      const prev = c.enableDamping;
+      c.enableDamping = false;
+      c.target.set(cx, 0.5, cz);
+      c.update();
+      c.enableDamping = prev;
+    }
     invalidate();
   }, [camera, invalidate, cx, cz, span, aspect]);
   useEffect(() => {
@@ -60,7 +66,8 @@ export function OrbitRig({ bounds, enabled, top }: { bounds: Bounds; enabled: bo
       ref={controls}
       makeDefault
       enabled={enabled}
-      enableDamping={false}
+      enableDamping
+      dampingFactor={0.08}
       minDistance={1.5}
       maxDistance={span * 4 + 6}
       minPolarAngle={MIN_POLAR}

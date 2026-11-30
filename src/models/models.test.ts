@@ -110,6 +110,29 @@ describe('PRESETS', () => {
     const w = PRESETS.find((p) => p.id === 'preset-wardrobe')!;
     expect(w.clearances).toEqual([expect.objectContaining({ side: 'front', label: 'door swing space' })]);
   });
+  it('includes kitchen, bathroom, and laundry presets with front clearances and multi-part geometry', () => {
+    const expected = [
+      'preset-bathtub', 'preset-toilet', 'preset-vanity',
+      'preset-kitchen-counter', 'preset-kitchen-sink', 'preset-stove', 'preset-fridge',
+      'preset-washer', 'preset-dryer',
+    ];
+    for (const id of expected) {
+      const def = PRESETS.find((p) => p.id === id);
+      expect(def, id).toBeDefined();
+      expect(def!.clearances.length).toBeGreaterThan(0);
+      expect(def!.clearances[0].side).toBe('front');
+      expect(def!.clearances[0].depth).toBeGreaterThanOrEqual(50);
+      if (def!.model.kind === 'parametric') {
+        const parts = generateModel(def!.model, def!.size);
+        expect(parts.length).toBeGreaterThanOrEqual(5);
+        expect(parts.length).toBeLessThanOrEqual(40);
+        const min = Math.min(def!.size.w, def!.size.d) * 0.04;
+        const planDetail = parts.filter((p) => p.size[0] > min && p.size[2] > min
+          && !(Math.abs(p.size[0] - def!.size.w) < 0.5 && Math.abs(p.size[2] - def!.size.d) < 0.5 && p.shape === 'box'));
+        expect(planDetail.length, `${id} 2D symbol details`).toBeGreaterThanOrEqual(3);
+      }
+    }
+  });
 });
 
 describe('defaultClearances', () => {
@@ -121,6 +144,9 @@ describe('defaultClearances', () => {
     expect(defaultClearances('bed', s, 'imperial')).toEqual([{ kind: 'walkway', side: 'front', depth: WALKWAY_CM.imperial, label: 'walkway' }]);
     expect(defaultClearances('bed', s, 'metric')[0].depth).toBe(90);
     expect(defaultClearances('shelf', s, 'metric')).toEqual([{ kind: 'access', side: 'front', depth: 60, label: 'access space' }]);
+    expect(defaultClearances('bathroom', s, 'metric')).toEqual([{ kind: 'access', side: 'front', depth: 60, label: 'access space' }]);
+    expect(defaultClearances('kitchen', s, 'metric')).toEqual([{ kind: 'access', side: 'front', depth: 60, label: 'work space' }]);
+    expect(defaultClearances('laundry', s, 'metric')).toEqual([{ kind: 'drawer', side: 'front', depth: 70, label: 'door swing space' }]);
     for (const c of ['desk', 'sofa', 'armchair', 'table', 'rug', 'lamp', 'plant', 'tv', 'box'] as Category[]) {
       expect(defaultClearances(c, s, 'metric')).toEqual([]);
     }

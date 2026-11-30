@@ -1,4 +1,4 @@
-/* App shell. All classes prefixed app-. Colours mirror src/theme.ts (keep the two in sync).
+/* App shell. All classes prefixed app-. Shared tokens and base primitives live in src/styles/tokens.css.
  *
  * THE VISUAL SYSTEM (use these, don't invent one-offs):
  * - Spacing: multiples of 4px (--sp-1..--sp-6). Every panel aligns its content on one left edge, --gutter.
@@ -11,110 +11,11 @@
  * - Canvas overlays sit in .app-float bars, 12px from the canvas edge.
  * - Whitespace separates sections; borders only mark the edges of the shell's regions.
  */
-:root {
-  --bg: #f6f6f4;
-  --surface: #ffffff;
-  --surface-2: #f0f0ed;
-  --border: #e2e2dd;
-  --border-strong: #cfcfc8;
-  --text: #1d2025;
-  --text-2: #5c626c;
-  --text-3: #8b9099;
-  --accent: #2f6bdc;
-  --accent-hover: #2459c0;
-  --accent-soft: #e6eefc;
-  --danger: #d1453b;
-  --danger-soft: #fbeae8;
-  --success: #2e8b57;
-  --success-soft: #e5f3eb;
-  --warning: #c98a12;
-  --warning-soft: #fbf1dc;
 
-  /* Legacy names used by the other modules' stylesheets, mapped onto the theme. */
-  --panel: var(--surface);
-  --ink: var(--text);
-  --muted: var(--text-2);
-  --line: var(--border);
-  --accent-ink: #ffffff;
-  --ok: var(--success);
-
-  --sp-1: 4px;
-  --sp-2: 8px;
-  --sp-3: 12px;
-  --sp-4: 16px;
-  --sp-5: 20px;
-  --sp-6: 24px;
-  --gutter: 12px;
-  --ctl-h: 32px;
-  --ctl-h-sm: 28px;
-  --tile: 24px;
-  --r-sm: 6px;
-  --r-md: 8px;
-  --r-lg: 10px;
-  --r-xl: 12px;
-  --radius: var(--r-md);
-  --radius-sm: var(--r-sm);
-
-  --shadow-sm: 0 1px 2px rgba(20, 24, 31, 0.06);
-  --shadow: 0 1px 2px rgba(20, 24, 31, 0.06), 0 8px 24px rgba(20, 24, 31, 0.1);
-  --focus: 0 0 0 2px var(--surface), 0 0 0 4px var(--accent);
-  --font: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
-  --topbar-h: 48px;
-  --strip-h: 44px;
-}
-html, body, #root { height: 100%; margin: 0; }
-body { background: var(--bg); color: var(--text); font: 13px/1.45 var(--font); -webkit-font-smoothing: antialiased; }
-svg.lucide { flex-shrink: 0; }
-
-/* ───────── primitives (override the shared token sheet) ───────── */
+/* ───────── app-level primitives ───────── */
 .app-heading, .app-insp-section > h3, .app-insp-kind, .app-menu-title, .app-help h3 {
   margin: 0; font-size: 11px; font-weight: 600; line-height: 16px; color: var(--text-3); text-transform: uppercase; letter-spacing: 0.06em;
 }
-
-.btn {
-  display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: var(--ctl-h); padding: 0 var(--sp-3);
-  border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--surface); color: var(--text);
-  font: inherit; font-weight: 500; white-space: nowrap; cursor: pointer;
-  transition: background-color 0.12s, border-color 0.12s, color 0.12s;
-}
-.btn:hover:not(:disabled) { background: var(--surface-2); border-color: var(--border-strong); }
-.btn:focus-visible, .field input:focus-visible, .field select:focus-visible { outline: none; box-shadow: var(--focus); }
-.btn:disabled { opacity: 0.4; cursor: not-allowed; }
-.btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
-.btn.primary:hover:not(:disabled) { background: var(--accent-hover); border-color: var(--accent-hover); }
-.btn.danger { color: var(--danger); }
-.btn.danger:hover:not(:disabled) { background: var(--danger-soft); border-color: var(--danger-soft); }
-.btn.active, .btn.ghost[aria-pressed='true'] { background: var(--accent-soft); border-color: transparent; color: var(--accent); }
-.btn.ghost { border-color: transparent; background: transparent; color: var(--text-2); }
-.btn.ghost:hover:not(:disabled) { background: var(--surface-2); border-color: transparent; color: var(--text); }
-.btn.ghost.danger:hover:not(:disabled) { background: var(--danger-soft); color: var(--danger); }
-.btn.icon { width: var(--ctl-h); padding: 0; }
-.btn.app-small { height: var(--ctl-h-sm); padding: 0 var(--sp-2); font-size: 12px; }
-.btn.app-small.icon { width: var(--ctl-h-sm); padding: 0; }
-
-.field { display: flex; flex-direction: column; gap: var(--sp-1); font-size: 12px; color: var(--text-2); }
-.field input, .field select, .app-color-btn {
-  height: var(--ctl-h); padding: 0 var(--sp-2); border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--surface);
-  color: var(--text); font: inherit; font-size: 13px; min-width: 0;
-}
-.field input:hover, .field select:hover, .app-color-btn:hover { border-color: var(--border-strong); }
-.field input[aria-invalid='true'] { border-color: var(--danger); }
-
-.dialog-backdrop {
-  position: fixed; inset: 0; z-index: 100; display: flex; align-items: center; justify-content: center;
-  background: rgba(20, 24, 31, 0.32);
-}
-.dialog {
-  max-width: min(960px, 94vw); max-height: 92vh; overflow: auto; padding: var(--sp-5) var(--sp-6); border-radius: var(--r-xl);
-  background: var(--surface); box-shadow: 0 24px 64px rgba(20, 24, 31, 0.24); border: 1px solid var(--border);
-}
-.dialog h2 { margin: 0 0 var(--sp-3); font-size: 16px; font-weight: 600; }
-.dialog-actions { display: flex; justify-content: flex-end; gap: var(--sp-2); margin-top: var(--sp-5); }
-.note { padding: var(--sp-2) 10px; border-radius: var(--r-sm); background: var(--accent-soft); color: var(--text); font-size: 12px; }
-.note.error { background: var(--danger-soft); color: var(--danger); }
-.note.muted { background: var(--surface-2); color: var(--text-2); }
-.note p { margin: 0; }
-.note p + p { margin-top: 2px; }
 
 /* pill: suggestion / quick-pick chips */
 .app-pill {
@@ -244,7 +145,12 @@ kbd {
 .app-menu-title { padding: var(--sp-2) var(--sp-2) 2px; }
 
 /* colour picker: a field-style button + palette popover */
-.app-color-btn { display: flex; align-items: center; gap: var(--sp-2); width: 100%; cursor: pointer; text-align: left; }
+.app-color-btn {
+  display: flex; align-items: center; gap: var(--sp-2); width: 100%; height: var(--ctl-h); padding: 0 var(--sp-2);
+  border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--surface); color: var(--text);
+  font: inherit; font-size: 13px; min-width: 0; cursor: pointer; text-align: left;
+}
+.app-color-btn:hover { border-color: var(--border-strong); }
 .app-color-btn:focus-visible { outline: none; box-shadow: var(--focus); }
 .app-color-btn.active { border-color: var(--accent); }
 .app-chip { width: 16px; height: 16px; border-radius: 4px; flex-shrink: 0; box-shadow: inset 0 0 0 1px rgba(20, 24, 31, 0.15); }
@@ -315,9 +221,11 @@ kbd {
 .app-inspector { width: 280px; border-left: 1px solid var(--border); overflow-y: auto; padding-bottom: var(--sp-4); }
 
 .app-section-head {
-  display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); height: var(--ctl-h);
+  display: flex; align-items: center; gap: var(--sp-2); height: var(--ctl-h);
   margin-top: var(--sp-2); padding: 0 var(--sp-1) 0 var(--gutter);
 }
+.app-section-head .app-heading { margin-right: auto; }
+.app-section-meta { color: var(--text-3); font-size: 12px; white-space: nowrap; font-variant-numeric: tabular-nums; }
 
 /* list rows: tile · name · meta (actions replace the meta on hover) */
 .app-lib-row, .app-room-main {
@@ -443,6 +351,8 @@ kbd {
 .app-text-btn:focus-visible { outline: none; box-shadow: var(--focus); }
 
 /* ───────── dialogs ───────── */
+.app-confirm { width: 400px; max-width: 92vw; }
+.app-confirm-message { margin: 0; color: var(--text-2); line-height: 1.5; }
 .app-room-setup { width: 420px; display: flex; flex-direction: column; gap: 12px; }
 .app-room-setup h2 { margin-bottom: 0; display: flex; align-items: center; gap: 8px; }
 .app-hint { margin: 0; font-size: 12px; color: var(--text-2); }

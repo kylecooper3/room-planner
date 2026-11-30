@@ -29,7 +29,8 @@ vi.mock('../store/selectors', () => ({
 vi.mock('../floorplan/UnderlayLayer', () => ({ UnderlayLayer: () => null }));
 vi.mock('../floorplan/CalibrateTool', () => ({ CalibrateTool: () => null }));
 vi.mock('../core/units', () => ({ formatLength: (cm: number) => `${Math.round(cm)} cm`, formatArea: (cm2: number) => `${(cm2 / 1e4).toFixed(1)} m²` }));
-vi.mock('../core/geometry', () => ({
+vi.mock('../core/geometry', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../core/geometry')>()),
   getOpeningGeometry: (points: { x: number; y: number }[], o: { wall: number; offset: number; width: number }) => {
     const a = points[o.wall], b = points[(o.wall + 1) % points.length];
     const l = Math.hypot(b.x - a.x, b.y - a.y), ux = (b.x - a.x) / l, uy = (b.y - a.y) / l;

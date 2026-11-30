@@ -405,6 +405,148 @@ const tv: Generator = (s, W, H, D) => {
   return p;
 };
 
+const baseCabinet = (W: number, D: number, counterY: number, topT: number, cols: number): ModelPart[] => {
+  const toeH = counterY * 0.1;
+  const hD = Math.min(2.5, D * 0.04);
+  const fT = Math.min(2, D * 0.035);
+  const zf = D / 2 - hD;
+  const xi = W * 0.02;
+  return [
+    bx('frame', [-W / 2 + xi * 1.5, W / 2 - xi * 1.5], [0, toeH], [-D / 2, zf - fT - D * 0.06]),
+    bx('frame', [-W / 2 + xi, W / 2 - xi], [toeH, counterY - topT], [-D / 2, zf - fT]),
+    ...drawerFronts([-W / 2 + xi * 2, W / 2 - xi * 2], [toeH + counterY * 0.03, counterY - topT - counterY * 0.03], 1, cols, zf, fT, hD, 'bar'),
+    bx('body', [-W / 2, W / 2], [counterY - topT, counterY], [-D / 2, zf], Math.min(topT, W, D) * 0.2),
+  ];
+};
+
+const faucet = (W: number, H: number, D: number, baseY: number, zBack: number): ModelPart[] => {
+  const r = Math.min(W, D) * 0.08;
+  return [
+    rd('accent', 'cylinder', 0, zBack, r, r, [baseY, H]),
+    bx('accent', [-r * 0.55, r * 0.55], [baseY + (H - baseY) * 0.72, H], [zBack - r * 0.4, zBack + D * 0.24], r * 0.2),
+  ];
+};
+
+const bathroom: Generator = (s, W, H, D) => {
+  const kind = str(s, 'kind');
+  const m = Math.min(W, D);
+  if (kind === 'bathtub') {
+    const rx = Math.min(8, W * 0.08), rz = Math.min(8, D * 0.12), rimY = H * 0.94;
+    const p: ModelPart[] = [
+      bx('body', [-W / 2, -W / 2 + rx], [0, rimY], [-D / 2, D / 2], Math.min(rx, rimY) * 0.2),
+      bx('body', [W / 2 - rx, W / 2], [0, rimY], [-D / 2, D / 2], Math.min(rx, rimY) * 0.2),
+      bx('body', [-W / 2 + rx, W / 2 - rx], [0, rimY], [-D / 2, -D / 2 + rz], Math.min(rz, rimY) * 0.2),
+      bx('body', [-W / 2 + rx, W / 2 - rx], [0, rimY], [D / 2 - rz, D / 2], Math.min(rz, rimY) * 0.2),
+      bx('body', [-W / 2 + rx, W / 2 - rx], [0, H * 0.18], [-D / 2 + rz, D / 2 - rz]),
+      bx('cushion', [-W / 2 + rx, W / 2 - rx], [H * 0.18, H * 0.26], [-D / 2 + rz, D / 2 - rz], Math.min(W - 2 * rx, D - 2 * rz) * 0.32),
+      rd('accent', 'cylinder', -W / 2 + rx + (W - 2 * rx) * 0.16, 0, m * 0.09, m * 0.09, [H * 0.26, H * 0.29]),
+      bx('accent', [-W / 2 + rx * 0.3, -W / 2 + rx * 2.1], [H * 0.88, H], [-D * 0.06, D * 0.06], Math.min(rx, D * 0.04)),
+    ];
+    for (const sz of [-1, 1]) p.push(rd('accent', 'cylinder', -W / 2 + rx * 0.5, sz * D * 0.2, m * 0.07, m * 0.07, [rimY, H]));
+    return p;
+  }
+  if (kind === 'toilet') {
+    const tankD = D * 0.3;
+    const bowlZ0 = -D / 2 + tankD * 0.85, bowlD = D / 2 - bowlZ0, bowlCz = (bowlZ0 + D / 2) / 2;
+    return [
+      bx('body', [-W / 2, W / 2], [H * 0.44, H * 0.94], [-D / 2, -D / 2 + tankD], Math.min(W, tankD) * 0.14),
+      bx('body', [-W / 2, W / 2], [H * 0.94, H * 0.99], [-D / 2, -D / 2 + tankD], Math.min(W, tankD) * 0.1),
+      rd('accent', 'cylinder', 0, -D / 2 + tankD * 0.5, m * 0.16, m * 0.1, [H * 0.98, H]),
+      rd('body', 'cylinder', 0, D * 0.06, W * 0.58, D * 0.52, [0, H * 0.38]),
+      bx('body', [-W * 0.24, W * 0.24], [0, H * 0.48], [-D / 2 + tankD * 0.2, D * 0.06]),
+      rd('body', 'cylinder', 0, bowlCz, W * 0.92, bowlD, [H * 0.32, H * 0.52]),
+      rd('body', 'cylinder', 0, bowlCz, W * 0.88, bowlD * 0.94, [H * 0.52, H * 0.57]),
+      rd('cushion', 'cylinder', 0, bowlCz + bowlD * 0.03, W * 0.6, bowlD * 0.66, [H * 0.53, H * 0.58]),
+    ];
+  }
+  // vanity
+  const counterY = H * 0.85, topT = Math.min(3.5, counterY * 0.06), bsD = D * 0.07;
+  return [
+    ...baseCabinet(W, D, counterY, topT, 2),
+    bx('body', [-W / 2, W / 2], [counterY, H * 0.94], [-D / 2, -D / 2 + bsD]),
+    rd('cushion', 'cylinder', 0, D * 0.05, W * 0.54, D * 0.54, [counterY - topT * 0.2, counterY + H * 0.01]),
+    rd('accent', 'cylinder', 0, D * 0.05, m * 0.1, m * 0.1, [counterY + H * 0.005, counterY + H * 0.015]),
+    ...faucet(W, H, D, counterY, -D / 2 + bsD + D * 0.1),
+  ];
+};
+
+const kitchen: Generator = (s, W, H, D) => {
+  const kind = str(s, 'kind');
+  const m = Math.min(W, D);
+  if (kind === 'counter') {
+    const counterY = H * 0.96, topT = Math.min(4, counterY * 0.06), bsD = D * 0.07;
+    return [
+      ...baseCabinet(W, D, counterY, topT, 2),
+      bx('cushion', [-W / 2, W / 2], [counterY, H], [-D / 2, -D / 2 + bsD]),
+    ];
+  }
+  if (kind === 'sink') {
+    const counterY = H * 0.833, topT = Math.min(4, counterY * 0.06), bsD = D * 0.07;
+    return [
+      ...baseCabinet(W, D, counterY, topT, 2),
+      bx('body', [-W / 2, W / 2], [counterY, counterY + (H - counterY) * 0.35], [-D / 2, -D / 2 + bsD]),
+      bx('accent', [-W * 0.35, W * 0.35], [counterY - topT * 0.1, counterY + H * 0.01], [-D * 0.22, D * 0.34], m * 0.04),
+      bx('cushion', [-W * 0.31, W * 0.31], [counterY, counterY + H * 0.015], [-D * 0.18, D * 0.3], m * 0.03),
+      rd('accent', 'cylinder', 0, D * 0.06, m * 0.09, m * 0.09, [counterY + H * 0.01, counterY + H * 0.02]),
+      ...faucet(W, H, D, counterY, -D / 2 + bsD + D * 0.1),
+    ];
+  }
+  if (kind === 'stove') {
+    const cookY = H * 0.865, hD = Math.min(4, D * 0.06), zf = D / 2 - hD, bgD = D * 0.14;
+    const p: ModelPart[] = [
+      bx('body', [-W / 2, W / 2], [0, cookY], [-D / 2, zf]),
+      bx('body', [-W / 2, W / 2], [cookY, H], [-D / 2, -D / 2 + bgD], Math.min(bgD, H - cookY) * 0.15),
+      bx('frame', [-W * 0.44, W * 0.44], [cookY + (H - cookY) * 0.2, H - (H - cookY) * 0.15], [-D / 2 + bgD * 0.7, -D / 2 + bgD + D * 0.01]),
+      bx('cushion', [-W * 0.46, W * 0.46], [cookY - H * 0.005, cookY + H * 0.01], [-D / 2 + bgD + D * 0.03, zf - D * 0.05]),
+      bx('frame', [-W * 0.45, W * 0.45], [H * 0.18, cookY * 0.86], [zf - D * 0.02, zf + hD * 0.2]),
+      bx('cushion', [-W * 0.34, W * 0.34], [H * 0.3, cookY * 0.72], [zf, zf + hD * 0.3]),
+      bx('accent', [-W * 0.38, W * 0.38], [cookY * 0.77, cookY * 0.82], [zf + hD * 0.2, D / 2], Math.min(hD, cookY * 0.02)),
+      bx('frame', [-W * 0.45, W * 0.45], [H * 0.02, H * 0.15], [zf - D * 0.02, zf + hD * 0.2]),
+    ];
+    for (const [bx0, bz0, d] of [[-0.22, 0.16, 0.24], [0.22, 0.16, 0.19], [-0.22, -0.14, 0.19], [0.22, -0.14, 0.24]] as const) {
+      p.push(rd('frame', 'cylinder', bx0 * W, bz0 * D, m * d, m * d, [cookY + H * 0.01, cookY + H * 0.025]));
+    }
+    return p;
+  }
+  // fridge
+  const hD = Math.min(4, D * 0.06), doorD = Math.min(8, D * 0.12), zb = D / 2 - hD - doorD, zd = D / 2 - hD;
+  return [
+    bx('body', [-W / 2, W / 2], [0, H], [-D / 2, zb]),
+    bx('cushion', [-W * 0.49, W * 0.49], [H * 0.34, H * 0.99], [zb, zd], Math.min(doorD, W) * 0.12),
+    bx('cushion', [-W * 0.49, W * 0.49], [H * 0.015, H * 0.32], [zb, zd], Math.min(doorD, W) * 0.12),
+    bx('accent', [-W * 0.42, -W * 0.37], [H * 0.42, H * 0.78], [zd, D / 2], Math.min(hD, W * 0.02)),
+    bx('accent', [-W * 0.32, W * 0.32], [H * 0.25, H * 0.285], [zd, D / 2], Math.min(hD, H * 0.015)),
+    bx('frame', [-W * 0.46, W * 0.46], [H * 0.985, H], [zb - D * 0.03, zb + D * 0.02]),
+  ];
+};
+
+const laundry: Generator = (s, W, H, D) => {
+  const kind = str(s, 'kind');
+  const m = Math.min(W, D);
+  const bodyH = H * 0.86, doorD = Math.min(6, D * 0.08), zf = D / 2 - doorD, bgD = D * 0.18;
+  const p: ModelPart[] = [
+    bx('body', [-W / 2, W / 2], [0, bodyH], [-D / 2, zf]),
+    bx('body', [-W / 2, W / 2], [bodyH, H], [-D / 2, -D / 2 + bgD], Math.min(bgD, H - bodyH) * 0.15),
+    bx('frame', [-W * 0.44, W * 0.44], [bodyH + (H - bodyH) * 0.2, H - (H - bodyH) * 0.15], [-D / 2 + bgD * 0.65, -D / 2 + bgD + D * 0.015]),
+    rd('accent', 'cylinder', 0, -D / 2 + bgD * 0.55, m * 0.14, m * 0.14, [H - (H - bodyH) * 0.2, H]),
+  ];
+  if (kind === 'washer') {
+    const dDoor = Math.min(W * 0.64, bodyH * 0.64), cy = bodyH * 0.44;
+    p.push(
+      bx('frame', [-W * 0.44, -W * 0.18], [bodyH * 0.84, bodyH * 0.97], [zf - D * 0.04, zf + doorD * 0.2]),
+      rd('frame', 'sphere', 0, zf + doorD * 0.45, dDoor, doorD * 1.1, [cy - dDoor / 2, cy + dDoor / 2]),
+      rd('cushion', 'sphere', 0, zf + doorD * 0.55, dDoor * 0.72, doorD * 0.9, [cy - dDoor * 0.36, cy + dDoor * 0.36]),
+    );
+  } else {
+    p.push(
+      bx('cushion', [-W * 0.36, W * 0.36], [bodyH * 0.14, bodyH * 0.76], [zf, D / 2 - doorD * 0.25], Math.min(W, bodyH) * 0.1),
+      bx('accent', [W * 0.26, W * 0.32], [bodyH * 0.36, bodyH * 0.58], [D / 2 - doorD * 0.25, D / 2], Math.min(doorD * 0.2, W * 0.02)),
+      bx('frame', [-W * 0.24, W * 0.24], [bodyH - H * 0.005, bodyH + H * 0.008], [-D / 2 + bgD + D * 0.06, -D / 2 + bgD + D * 0.16]),
+    );
+  }
+  return p;
+};
+
 const box: Generator = (s, W, H, D) => [bx('body', [-W / 2, W / 2], [0, H], [-D / 2, D / 2], num(s, 'roundness') * Math.min(W, H, D) * 0.5)];
 
-export const GENERATORS = { sofa, armchair, chair, bed, table, desk, dresser, shelf, nightstand, lamp, rug, plant, tv, box };
+export const GENERATORS = { sofa, armchair, chair, bed, table, desk, dresser, shelf, nightstand, lamp, rug, plant, tv, kitchen, bathroom, laundry, box };

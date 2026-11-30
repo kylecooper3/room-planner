@@ -1,7 +1,6 @@
 import { House, X } from 'lucide-react';
 import { lazy, Suspense, useEffect } from 'react';
-import { useFloorPlans } from '../store/floorPlans';
-import { usePersistence } from '../store/persistence';
+import { useFloorPlans, usePersistence } from '../store/floorPlans';
 import { useStore } from '../store/store';
 import { ErrorBoundary } from './ErrorBoundary';
 import { HelpOverlay } from './HelpOverlay';

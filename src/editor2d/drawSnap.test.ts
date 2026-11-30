@@ -204,4 +204,32 @@ describe('snapPoint while drawing along an attached neighbour wall (follow)', ()
   it('lets go once the cursor is away from the line', () => {
     expect(snapPoint({ ...base, raw: { x: 450, y: 150 }, prev: { x: 410, y: 20 }, rooms: [thick, c], follow }).link).not.toEqual(follow);
   });
+  it('snaps to an angled (45°) chamfer corner on the same room and switches link to the diagonal wall', () => {
+    const cutIn = [{ x: 0, y: 0 }, { x: 300, y: 0 }, { x: 400, y: 100 }, { x: 400, y: 300 }, { x: 0, y: 300 }];
+    const cut = { id: 'cut', inner: cutIn, outer: wallOutline(cutIn, 12) };
+    // Following cut's vertical right wall (wall 2, outer x = 412) up toward the 45° chamfer corner outer[2] ≈ (412, 95.03):
+    const h = snapPoint({ ...base, raw: { x: 410, y: 97 }, prev: { x: 412, y: 250 }, rooms: [cut], follow: { roomId: 'cut', wall: 2 } });
+    expect(h.p.x).toBeCloseTo(cut.outer[2].x, 5);
+    expect(h.p.y).toBeCloseTo(cut.outer[2].y, 5);
+    expect(h.link).toEqual({ roomId: 'cut', wall: 1 });
+    // Without follow (e.g. corner drag), clicking near the 45° chamfer mitre corner also lands on outer[2]:
+    const h2 = snapPoint({ ...base, raw: { x: 411, y: 96 }, rooms: [cut] });
+    expect(h2.p.x).toBeCloseTo(cut.outer[2].x, 5);
+    expect(h2.p.y).toBeCloseTo(cut.outer[2].y, 5);
+  });
+});
+
+describe('snapPoint innerFace (interior stub-wall snapping)', () => {
+  const base = { align: [] as { x: number; y: number }[], pxPerCm: 1, innerFace: true };
+  it('snaps endpoints onto the room inner face within SNAP_PX, not the outer face', () => {
+    // thick has inner x = 0..400, outer x = -10..410. Cursor at (5, 150) is 5 px inside the left inner wall.
+    const h = snapPoint({ ...base, raw: { x: 5, y: 150 }, rooms: [thick] });
+    expect(h).toMatchObject({ p: { x: 0, y: 150 }, kind: 'wall', link: { roomId: 'thick', wall: 3 } });
+    // Beyond SNAP_PX (10 px): does not snap to the wall.
+    expect(snapPoint({ ...base, raw: { x: 15, y: 150 }, rooms: [thick] }).kind).toBeNull();
+  });
+  it('meets the inner face flush while right-angle locked from prev', () => {
+    const h = snapPoint({ ...base, raw: { x: 394, y: 153 }, prev: { x: 200, y: 150 }, rooms: [thick] });
+    expect(h).toMatchObject({ p: { x: 400, y: 150 }, kind: 'wall', link: { roomId: 'thick', wall: 1 } });
+  });
 });

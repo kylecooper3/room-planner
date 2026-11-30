@@ -41,6 +41,7 @@ export interface DoorSwing {
   /** 'in' = swings into the room interior, 'out' = swings outside. */
   side: 'in' | 'out';
 }
+export type DoorStyle = 'single' | 'bifold' | 'sliding';
 export interface Opening {
   id: string;
   kind: OpeningKind;
@@ -55,8 +56,12 @@ export interface Opening {
   sill: Cm;
   /** Doors only. */
   swing?: DoorSwing;
+  /** Doors only; defaults to 'single' when omitted. */
+  doorStyle?: DoorStyle;
 }
 export type FloorMaterial = 'wood' | 'carpet' | 'tile';
+/** A freestanding interior/stub wall segment inside a room (centreline a→b, cm). */
+export interface FreeWall { id: string; a: Vec2; b: Vec2; thickness?: Cm }
 
 export interface PlacedItem {
   id: string;
@@ -78,6 +83,8 @@ export interface Room {
   ceilingHeight: Cm;
   wallThickness: Cm;
   openings: Opening[];
+  /** Optional freestanding interior/stub walls inside the room. */
+  walls?: FreeWall[];
   wallColor: string;
   floor: FloorMaterial;
   /** Always at least one layout. */
@@ -103,10 +110,10 @@ export interface Underlay {
 // ───────────────────────── items & models ─────────────────────────
 export type Category =
   | 'sofa' | 'armchair' | 'chair' | 'bed' | 'table' | 'desk' | 'dresser' | 'shelf'
-  | 'nightstand' | 'lamp' | 'rug' | 'plant' | 'tv' | 'box';
+  | 'nightstand' | 'lamp' | 'rug' | 'plant' | 'tv' | 'kitchen' | 'bathroom' | 'laundry' | 'box';
 export const CATEGORIES: Category[] = [
   'sofa', 'armchair', 'chair', 'bed', 'table', 'desk', 'dresser', 'shelf',
-  'nightstand', 'lamp', 'rug', 'plant', 'tv', 'box',
+  'nightstand', 'lamp', 'rug', 'plant', 'tv', 'kitchen', 'bathroom', 'laundry', 'box',
 ];
 export type Material = 'fabric' | 'wood' | 'metal' | 'leather' | 'plastic';
 export const MATERIALS: Material[] = ['fabric', 'wood', 'metal', 'leather', 'plastic'];
@@ -212,14 +219,16 @@ export interface Issue {
 
 // ───────────────────────── UI state ─────────────────────────
 export type ViewMode = 'plan' | '3d' | 'split' | 'compare';
-/** draw-room: click corners to create a NEW room. place-opening: click a wall to add ui.openingKind. calibrate: floor-plan scale tool. */
-export type Tool = 'select' | 'draw-room' | 'place-opening' | 'calibrate';
+/** draw-room: click corners to create a NEW room. draw-wall: click start & end for an interior wall. measure: click-to-click tape measure. place-opening: click a wall to add ui.openingKind. calibrate: floor-plan scale tool. */
+export type Tool = 'select' | 'draw-room' | 'draw-wall' | 'measure' | 'place-opening' | 'calibrate';
 export type Selection =
   | { type: 'item'; id: string }
   | { type: 'opening'; id: string }
   | { type: 'corner'; index: number }
   /** Wall i of the active room (points[i] -> points[i+1]). */
-  | { type: 'wall'; index: number };
+  | { type: 'wall'; index: number }
+  /** Freestanding interior wall of the active room. */
+  | { type: 'free-wall'; id: string };
 export type DialogName = 'none' | 'help' | 'room-setup' | 'floorplan' | 'item-creator';
 export interface UIState {
   view: ViewMode;
@@ -273,6 +282,9 @@ export interface Actions {
   addOpening(o: Omit<Opening, 'id'>): string;
   updateOpening(id: string, patch: Partial<Omit<Opening, 'id'>>): void;
   deleteOpening(id: string): void;
+  addFreeWall(w: Omit<FreeWall, 'id'>): string;
+  updateFreeWall(id: string, patch: Partial<Omit<FreeWall, 'id'>>): void;
+  deleteFreeWall(id: string): void;
 
   addLayout(name?: string): string;
   duplicateLayout(layoutId: string): string;

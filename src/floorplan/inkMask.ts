@@ -19,8 +19,12 @@ export function buildInkMask({ data, width: w, height: h }: ImageData, scale = 1
   const hist = new Float64Array(256);
   let lo = 255, hi = 0;
   for (let i = 0; i < n; i++) {
-    const a = data[i * 4 + 3] / 255;
-    const g = Math.round((0.299 * data[i * 4] + 0.587 * data[i * 4 + 1] + 0.114 * data[i * 4 + 2]) * a + 255 * (1 - a));
+    const a = data[i * 4 + 3] / 255, inv = 255 * (1 - a);
+    const r = data[i * 4] * a + inv, gg = data[i * 4 + 1] * a + inv, b = data[i * 4 + 2] * a + inv;
+    // Blend luminance with the darkest RGB channel so dark/saturated coloured walls (e.g. navy blue) read as ink
+    // while greyscale images stay identical and bright pastel floors remain paper.
+    const lum = 0.299 * r + 0.587 * gg + 0.114 * b;
+    const g = Math.round((lum + Math.min(r, gg, b)) / 2);
     gray[i] = g;
     hist[g]++;
     if (g < lo) lo = g;
@@ -195,12 +199,20 @@ export const makeInkSnap = (m: InkMask, u: Underlay): InkSnap => {
 };
 
 const MASK_SIDE = 2000;
+const MAX_MASKS = 3;
 const cache = new Map<string, Promise<InkMask | null>>();
 const maskFor = (imageId: string) => {
   let m = cache.get(imageId);
-  if (!m) {
-    m = loadImageData(imageId, MASK_SIDE).then((r) => (r ? buildInkMask(r.image, r.scale) : null)).catch(() => null);
+  if (m) {
+    cache.delete(imageId);
     cache.set(imageId, m);
+    return m;
+  }
+  m = loadImageData(imageId, MASK_SIDE).then((r) => (r ? buildInkMask(r.image, r.scale) : null)).catch(() => null);
+  cache.set(imageId, m);
+  if (cache.size > MAX_MASKS) {
+    const oldest = cache.keys().next().value;
+    if (oldest !== undefined) cache.delete(oldest);
   }
   return m;
 };

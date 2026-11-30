@@ -1,5 +1,6 @@
 import { CM_PER_FOOT } from '../types';
 import type { ItemDef, Opening, OpeningKind, UnitSystem, Vec2 } from '../types';
+import { signedArea } from '../core/geometry';
 
 /** Plan fill (also the library swatch): the body colour; plants use their foliage ('cushion' part in the generator) so they read as plants from above. */
 export const bodyColor = (def: ItemDef, fallback = '#b9b4ae') => (def.model.kind !== 'parametric' ? fallback
@@ -59,17 +60,6 @@ export function rotationFromPointer(center: Vec2, p: Vec2, free: boolean): numbe
   return ((deg % 360) + 360) % 360;
 }
 
-/** Aligns p's x / y with any neighbour's x / y within `threshold`. */
-export function snapCorner(p: Vec2, neighbours: Vec2[], threshold: number): Vec2 {
-  let { x, y } = p;
-  let bx = threshold, by = threshold;
-  for (const n of neighbours) {
-    if (Math.abs(n.x - p.x) <= bx) { bx = Math.abs(n.x - p.x); x = n.x; }
-    if (Math.abs(n.y - p.y) <= by) { by = Math.abs(n.y - p.y); y = n.y; }
-  }
-  return { x, y };
-}
-
 export const clampOffset = (offset: number, width: number, wallLen: number): number =>
   wallLen <= width ? wallLen / 2 : clamp(offset, width / 2, wallLen - width / 2);
 
@@ -78,9 +68,7 @@ export const dist = (a: Vec2, b: Vec2): number => Math.hypot(a.x - b.x, a.y - b.
 /** Mitred vertices of the wall's OUTER face, `t` outside the polygon (interior stays exact). */
 export function wallOutline(points: Vec2[], t: number): Vec2[] {
   const n = points.length;
-  let area = 0;
-  for (let i = 0; i < n; i++) { const a = points[i], b = points[(i + 1) % n]; area += a.x * b.y - b.x * a.y; }
-  const s = area >= 0 ? 1 : -1;
+  const s = signedArea(points) >= 0 ? 1 : -1;
   const outward = (a: Vec2, b: Vec2): Vec2 => {
     const l = dist(a, b) || 1;
     return { x: (s * (b.y - a.y)) / l, y: (-s * (b.x - a.x)) / l };

@@ -5,8 +5,13 @@ import type { FloorMaterial } from '../types';
 export const FLOOR_TILE_M: Record<FloorMaterial, number> = { wood: 2.4, carpet: 1, tile: 1.2 };
 /** Roughness per floor finish. */
 export const FLOOR_ROUGHNESS: Record<FloorMaterial, number> = { wood: 0.55, carpet: 1, tile: 0.3 };
+/** Real-world size (m) covered by one patio deck texture tile. */
+export const PATIO_TILE_M = 2.0;
+/** Roughness for weathered outdoor wood deck planks. */
+export const PATIO_FLOOR_ROUGHNESS = 0.78;
 
 const cache = new Map<FloorMaterial, THREE.Texture | null>();
+let patioCache: THREE.Texture | null | undefined;
 const rng = (seed: number) => () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
 
 /**
@@ -69,5 +74,70 @@ export function floorTexture(kind: FloorMaterial): THREE.Texture | null {
     tex.anisotropy = 8;
   }
   cache.set(kind, tex);
+  return tex;
+}
+
+/**
+ * Procedural weathered outdoor wood deck plank texture (warm cedar/teak slats with dark drainage gaps and subtle
+ * grain/fastener detail), cached once and shared across patio/porch rooms.
+ */
+export function patioFloorTexture(): THREE.Texture | null {
+  if (patioCache !== undefined) return patioCache;
+  if (typeof document === 'undefined') {
+    patioCache = null;
+    return null;
+  }
+  const S = 1024;
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = S;
+  const ctx = canvas.getContext('2d');
+  let tex: THREE.Texture | null = null;
+  if (ctx) {
+    const r = rng(41);
+    // Dark drainage gap base
+    ctx.fillStyle = '#332920';
+    ctx.fillRect(0, 0, S, S);
+    const rows = 14;
+    const h = S / rows; // ~14.3 cm planks across 2.0 m tile
+    const gap = 4.5; // crisp shadow gap between deck boards
+    for (let row = 0; row < rows; row++) {
+      const y = row * h + gap / 2;
+      const ph = h - gap;
+      let x = -r() * S * 0.45;
+      while (x < S) {
+        const len = S * (0.45 + r() * 0.5);
+        const hue = 27 + r() * 5;
+        const sat = 24 + r() * 9;
+        const light = 42 + r() * 8;
+        ctx.fillStyle = `hsl(${hue} ${sat}% ${light}%)`;
+        ctx.fillRect(x, y, len, ph);
+        // subtle sun-weathered highlight along top edge of plank
+        ctx.fillStyle = 'rgba(255,245,230,0.08)';
+        ctx.fillRect(x, y, len, 3);
+        // subtle wood grain streaks
+        for (let g = 0; g < 9; g++) {
+          const gy = y + 3 + r() * (ph - 6);
+          ctx.fillStyle = `rgba(55,34,18,${0.06 + r() * 0.1})`;
+          ctx.fillRect(x, gy, len, 0.8 + r() * 1.6);
+        }
+        // subtle fastener dots near butt joint
+        if (x > 6 && x < S - 6) {
+          ctx.fillStyle = 'rgba(40,30,22,0.5)';
+          ctx.fillRect(x, y, 2, ph);
+          ctx.beginPath();
+          ctx.arc(x + 9, y + ph * 0.25, 2, 0, Math.PI * 2);
+          ctx.arc(x + 9, y + ph * 0.75, 2, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        x += len;
+      }
+    }
+    tex = new THREE.CanvasTexture(canvas);
+    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.setScalar(1 / PATIO_TILE_M);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = 8;
+  }
+  patioCache = tex;
   return tex;
 }

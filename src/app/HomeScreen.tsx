@@ -10,6 +10,7 @@ import { PROJECT_FILE_EXTENSION } from '../store/projectFile';
 import { useStore } from '../store/store';
 import type { UnitSystem } from '../types';
 import { attempt, Note, say } from './feedback';
+import { ConfirmDialog } from './ConfirmDialog';
 import { RenameInput } from './inputs';
 import { Menu, MenuItem } from './Menu';
 import { download, fileName, useRoomplanPicker } from './Toolbar';
@@ -43,6 +44,7 @@ function NewPlanMenu() {
 
 function PlanCard({ plan, units }: { plan: FloorPlanMeta; units: UnitSystem }) {
   const [renaming, setRenaming] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const open = () => void attempt('Opening the plan', () => openFloorPlan(plan.id));
   const meta = plan.roomCount === 0 ? 'No rooms yet'
     : `${plan.roomCount} ${plan.roomCount === 1 ? 'room' : 'rooms'} · ${formatArea(plan.areaCm2, units)}`;
@@ -77,9 +79,21 @@ function PlanCard({ plan, units }: { plan: FloorPlanMeta; units: UnitSystem }) {
             onClick={() => void attempt('Export', async () => download(await exportFloorPlan(plan.id), fileName(plan.name, PROJECT_FILE_EXTENSION)))} />
           <div className="app-menu-sep" />
           <MenuItem icon={<Trash size={16} />} label="Delete" danger testId="plan-card-delete"
-            onClick={() => { if (confirm(`Delete "${plan.name}" and all its rooms? This cannot be undone.`)) void attempt('Delete', () => deleteFloorPlan(plan.id)); }} />
+            onClick={() => setConfirmDelete(true)} />
         </Menu>
       </div>
+      <ConfirmDialog
+        open={confirmDelete}
+        title={`Delete "${plan.name}"?`}
+        message="This floor plan and all its rooms will be permanently deleted. This cannot be undone."
+        confirmLabel="Delete"
+        danger
+        onCancel={() => setConfirmDelete(false)}
+        onConfirm={() => {
+          setConfirmDelete(false);
+          void attempt('Delete', () => deleteFloorPlan(plan.id));
+        }}
+      />
     </article>
   );
 }
@@ -92,8 +106,6 @@ export function HomeScreen() {
     await importFloorPlan(file);
     say(`Imported ${file.name}`);
   }), 'home-import-file');
-  const sorted = [...plans].sort((a, b) => b.updatedAt - a.updatedAt);
-
   return (
     <div className="app-home" data-testid="home">
       <header className="app-home-bar" style={{ position: 'relative' }}>
@@ -108,7 +120,7 @@ export function HomeScreen() {
       </header>
       <main className="app-home-main">
         <div className="app-home-inner">
-          {sorted.length === 0 ? (
+          {plans.length === 0 ? (
             <div className="app-home-empty" data-testid="home-empty">
               <span className="app-mark" aria-hidden><House size={24} /></span>
               <h1>Plan your home at real scale</h1>
@@ -132,7 +144,7 @@ export function HomeScreen() {
               <div className="app-home-head">
                 <div>
                   <h1>Floor plans</h1>
-                  <p>{sorted.length === 1 ? '1 floor plan' : `${sorted.length} floor plans`} on this device</p>
+                  <p>{plans.length === 1 ? '1 floor plan' : `${plans.length} floor plans`} on this device</p>
                 </div>
                 <div className="app-home-actions">
                   <button className="btn" data-testid="home-demo" onClick={() => void tryDemo()}><Sparkles size={16} /> Try the demo</button>
@@ -140,7 +152,7 @@ export function HomeScreen() {
                 </div>
               </div>
               <div className="app-home-grid" data-testid="plan-grid">
-                {sorted.map((p) => <PlanCard key={p.id} plan={p} units={units} />)}
+                {plans.map((p) => <PlanCard key={p.id} plan={p} units={units} />)}
                 <div className="app-card app-card-new">
                   <h3><Plus size={16} /> New floor plan</h3>
                   {startOptions('plan').map((o) => (

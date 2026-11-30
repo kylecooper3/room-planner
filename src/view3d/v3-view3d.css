@@ -1,27 +1,28 @@
-.v3-root { position: relative; width: 100%; height: 100%; min-height: 0; overflow: hidden; background: #eceae6; }
+.v3-root { position: relative; width: 100%; height: 100%; min-height: 0; overflow: hidden; background: var(--surface-2); }
 .v3-root canvas { touch-action: none; }
 .v3-empty {
-  position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 24px;
+  position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: var(--sp-6);
   text-align: center; color: var(--muted); font-size: 15px;
 }
 .v3-hint {
-  position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); padding: 6px 12px; border-radius: 999px;
-  background: rgba(29, 32, 37, 0.78); color: #fff; font-size: 12px; pointer-events: none; white-space: nowrap;
+  position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); padding: 6px var(--sp-3); border-radius: 999px;
+  background: color-mix(in srgb, var(--text) 78%, transparent); color: var(--accent-ink); font-size: 12px; pointer-events: none; white-space: nowrap;
 }
 .v3-label {
-  padding: 5px 9px; border-radius: 6px; background: var(--danger); color: #fff; font: 600 12px/1.3 var(--font);
+  padding: 5px 9px; border-radius: var(--r-sm); background: var(--danger); color: var(--accent-ink); font: 600 12px/1.3 var(--font);
   box-shadow: var(--shadow); white-space: nowrap; pointer-events: none;
 }
 .v3-label-float { position: absolute; left: 0; top: 0; z-index: 20; }
-.v3-cams { position: absolute; left: 12px; top: 12px; z-index: 10; }
+.v3-cams { position: absolute; left: var(--sp-3); top: var(--sp-3); z-index: 10; flex-wrap: wrap; max-width: calc(100% - var(--sp-6)); }
+.v3-lighting { display: inline-flex; align-items: center; gap: 2px; }
 .v3-tip {
-  position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); padding: 4px 10px; border-radius: 999px;
-  background: rgba(255, 255, 255, 0.75); color: #5c626c; font-size: 11px; pointer-events: none; white-space: nowrap;
+  position: absolute; left: 50%; bottom: var(--sp-3); transform: translateX(-50%); padding: var(--sp-1) 10px; border-radius: 999px;
+  background: color-mix(in srgb, var(--surface) 78%, transparent); color: var(--text-2); font-size: 11px; pointer-events: none; white-space: nowrap;
   max-width: calc(100% - 20px); overflow: hidden; text-overflow: ellipsis;
 }
 .v3-crosshair { position: absolute; left: 50%; top: 50%; width: 16px; height: 16px; margin: -8px 0 0 -8px; pointer-events: none; }
 .v3-crosshair::before, .v3-crosshair::after {
-  content: ''; position: absolute; background: #fff; box-shadow: 0 0 0 1px rgba(29, 32, 37, 0.55);
+  content: ''; position: absolute; background: var(--accent-ink); box-shadow: 0 0 0 1px color-mix(in srgb, var(--text) 55%, transparent);
 }
 .v3-crosshair::before { left: 7px; top: 0; width: 2px; height: 16px; }
 .v3-crosshair::after { left: 0; top: 7px; width: 16px; height: 2px; }

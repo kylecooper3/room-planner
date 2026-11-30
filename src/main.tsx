@@ -2,13 +2,14 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import './styles/tokens.css';
 import { App } from './app/App';
-import { initPersistence } from './store/persistence';
+import { initMcpBridge } from './app/mcpBridge';
 import { useStore } from './store/store';
-import { useFloorPlans } from './store/floorPlans';
+import { initPersistence, useFloorPlans } from './store/floorPlans';
 
 // Test/debug hook used by the Playwright suite.
 Object.assign(window, { __store: useStore, __floorPlans: useFloorPlans });
 
+initMcpBridge();
 void initPersistence();
 // Offline cache for the browser build only; the desktop app (Tauri) already serves every file locally.
 if (import.meta.env.PROD && 'serviceWorker' in navigator && !('__TAURI_INTERNALS__' in window)) {

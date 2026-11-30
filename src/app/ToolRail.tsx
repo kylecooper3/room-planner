@@ -1,4 +1,4 @@
-import { Eye, Footprints, Grid3x3, ImageUp, Magnet, MousePointer2, PenTool, Scissors, ShieldCheck } from 'lucide-react';
+import { Eye, Footprints, Grid3x3, ImageUp, Magnet, Minus, MousePointer2, PenTool, Ruler, Scissors, ShieldCheck } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useStore } from '../store/store';
 import type { UIState, ViewMode } from '../types';
@@ -21,6 +21,7 @@ function RailButton(props: { active?: boolean; label: string; title: string; ico
 /** Editing tools and display options, docked on the left edge of the canvas. Doors, windows and fixtures live in the library. */
 export function ToolRail() {
   const ui = useStore((st) => st.ui);
+  const hasRoom = useStore((st) => st.project.rooms.length > 0);
   const planOrSplit: ViewMode = ui.view === 'split' ? 'split' : 'plan';
   const set = (patch: Partial<UIState>) => s().setUI(patch);
   const toggle = (key: Toggle, label: string, icon: ReactNode, testId: string, kbd?: string) => (
@@ -33,10 +34,18 @@ export function ToolRail() {
       {!ui.roomOpen && <>
       <RailButton active={ui.tool === 'draw-room'} label="Draw room" title="Draw a new room: click its corners"
         icon={<PenTool size={18} />} testId="tool-draw-room" onClick={() => set({ tool: 'draw-room', view: planOrSplit })} />
+      <RailButton active={ui.tool === 'draw-wall'} label="Draw wall" title="Draw an interior / stub wall: click start and end"
+        icon={<Minus size={18} />} testId="tool-draw-wall" disabled={!hasRoom} onClick={() => set({ tool: 'draw-wall', view: planOrSplit })} />
       <div className="app-rail-sep" />
       <RailButton active={ui.dialog === 'floorplan'} label="Trace plan" title="Trace rooms over a floor-plan image" icon={<ImageUp size={18} />}
         testId="open-floorplan" onClick={() => set({ dialog: ui.dialog === 'floorplan' ? 'none' : 'floorplan', view: planOrSplit })} />
       </>}
+      {ui.roomOpen && (
+        <RailButton active={ui.tool === 'draw-wall'} label="Draw wall" title="Draw an interior / stub wall: click start and end"
+          icon={<Minus size={18} />} testId="tool-draw-wall" onClick={() => set({ tool: 'draw-wall', view: planOrSplit })} />
+      )}
+      <RailButton active={ui.tool === 'measure'} label="Measure" title="Measure distance between two points (M)"
+        icon={<Ruler size={18} />} testId="tool-measure" onClick={() => set({ tool: 'measure', view: planOrSplit })} />
       <div className="app-rail-spacer" />
       <Menu
         label={<Eye size={18} />} title="Display options: grid, snapping, clearances…"

@@ -30,6 +30,19 @@ describe('rooms', () => {
     expect(room().layouts.map((l) => l.name)).toEqual(['Layout 1']);
     expect(s().ui.selection).toBeNull();
     expect(s().addRoom({ points: sq(), name: 'X' }) && room().name).toBe('X');
+    expect(s().addRoom({ points: sq(), name: 'X' }) && room().name).toBe('X 2');
+  });
+
+  test('interior free walls: add, update, delete with undo', () => {
+    s().addRoom({ points: sq() });
+    const id = s().addFreeWall({ a: { x: 100, y: 0 }, b: { x: 100, y: 120 } });
+    expect(room().walls).toEqual([{ id, a: { x: 100, y: 0 }, b: { x: 100, y: 120 } }]);
+    s().updateFreeWall(id, { thickness: 15 });
+    expect(room().walls?.[0].thickness).toBe(15);
+    s().deleteFreeWall(id);
+    expect(room().walls).toEqual([]);
+    s().undo();
+    expect(room().walls).toHaveLength(1);
   });
 
   test('room names stay unique on every rename ("Bedroom 2"); renaming to its own name keeps it', () => {

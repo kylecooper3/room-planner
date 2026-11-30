@@ -61,6 +61,24 @@ describe('ink mask', () => {
     const snap = makeInkSnap(m, u);
     expect(snap({ x: 10 + 103 * 5, y: 20 + 250 }, 'x', 50)).toBe(10 + 94 * 5);
   });
+  it('detects dark and medium coloured walls (e.g. navy/architectural blue) while keeping pastel/grey floors paper', () => {
+    const colorImg = (wallRgb: [number, number, number], floorRgb: [number, number, number]) => {
+      const w = 200, h = 100, data = new Uint8ClampedArray(w * h * 4);
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+        const rgb = x >= 88 && x < 100 ? wallRgb : x >= 110 && x < 180 ? floorRgb : [255, 255, 255];
+        data.set([rgb[0], rgb[1], rgb[2], 255], (y * w + x) * 4);
+      }
+      return { data, width: w, height: h } as unknown as ImageData;
+    };
+    // Navy blue wall (low R/G, moderate B) alongside warm beige floor:
+    const navy = buildInkMask(colorImg([20, 45, 130], [235, 220, 195]));
+    expect(inkCentre(navy, 102, 50, 'x', 10, 48)).toBe(94);
+    expect(inkCentre(navy, 145, 50, 'x', 10, 48)).toBeNull();
+    // Lighter architectural blue wall (luminance ~147 > 140) alongside pale yellow floor:
+    const blue = buildInkMask(colorImg([65, 160, 225], [250, 240, 155]));
+    expect(inkCentre(blue, 102, 50, 'x', 10, 48)).toBe(94);
+    expect(inkCentre(blue, 145, 50, 'x', 10, 48)).toBeNull();
+  });
 });
 
 describe('ink band at a corner', () => {

@@ -1,5 +1,5 @@
 import { isFlat, type ItemDef, type Room, type Vec2 } from '../types';
-import { getOpeningGeometry, itemPolygon, sharedStretches } from '../core/geometry';
+import { getOpeningGeometry, itemPolygon, sharedStretches, signedArea } from '../core/geometry';
 import { wallOutline } from '../editor2d/view';
 import { buildWalls, type WallInfo } from './sceneMath';
 
@@ -100,6 +100,15 @@ export function houseColliders(rooms: Room[], passages: Passage[], getDef: (id: 
   for (const r of rooms) {
     if (r.points.length < 3) continue;
     out.push(...wallColliders(buildWalls(r, passages), r.wallThickness));
+    for (const fw of r.walls ?? []) {
+      const dx = fw.b.x - fw.a.x, dy = fw.b.y - fw.a.y, l = Math.hypot(dx, dy);
+      if (l < 1) continue;
+      const ht = (fw.thickness ?? r.wallThickness) / 2, nx = (-dy / l) * ht, ny = (dx / l) * ht;
+      out.push(collider([
+        { x: fw.a.x + nx, y: fw.a.y + ny }, { x: fw.b.x + nx, y: fw.b.y + ny },
+        { x: fw.b.x - nx, y: fw.b.y - ny }, { x: fw.a.x - nx, y: fw.a.y - ny },
+      ]));
+    }
     for (const it of r.layouts.find((l) => l.id === r.activeLayoutId)?.items ?? []) {
       const def = getDef(it.defId);
       if (def && !isFlat(def)) out.push(collider(itemPolygon(it, def.size)));
@@ -112,9 +121,7 @@ export function houseColliders(rooms: Room[], passages: Passage[], getDef: (id: 
 function pushOut(p: Vec2, c: Collider, r: number): void {
   if (p.x < c.minX - r || p.x > c.maxX + r || p.y < c.minY - r || p.y > c.maxY + r) return;
   const pts = c.pts, n = pts.length;
-  let area = 0;
-  for (let i = 0; i < n; i++) { const a = pts[i], b = pts[(i + 1) % n]; area += a.x * b.y - b.x * a.y; }
-  const k = area > 0 ? 1 : -1;
+  const k = signedArea(pts) > 0 ? 1 : -1;
   // Signed distance to each edge line (positive = outside); remember the closest boundary point as we go.
   let maxSd = -Infinity, nx = 0, ny = 0, best = Infinity, cx = 0, cy = 0;
   for (let i = 0; i < n; i++) {

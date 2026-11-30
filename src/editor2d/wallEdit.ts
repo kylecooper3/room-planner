@@ -1,6 +1,6 @@
 import type { Actions, Opening, OpeningKind, Room, Segment, Vec2 } from '../types';
 import type { WallNearMiss } from '../core/geometry';
-import { wallNearMisses } from '../core/geometry';
+import { signedArea, WALL_COINCIDE_TOL, wallNearMisses } from '../core/geometry';
 import type { SnapRoom } from './drawSnap';
 import { wallOutline } from './view';
 
@@ -126,9 +126,7 @@ export function toggleOpenWall(st: Pick<Actions, 'beginBatch' | 'endBatch' | 'ad
 
 /** Outward unit normal of wall i (walls extrude outward from the outline, as wallOutline). */
 export function wallNormal(points: Vec2[], i: number): Vec2 {
-  let area = 0;
-  for (let k = 0; k < points.length; k++) { const p = points[k], q = points[(k + 1) % points.length]; area += p.x * q.y - q.x * p.y; }
-  const a = points[i], b = points[(i + 1) % points.length], l = Math.hypot(b.x - a.x, b.y - a.y) || 1, s = area >= 0 ? 1 : -1;
+  const a = points[i], b = points[(i + 1) % points.length], l = Math.hypot(b.x - a.x, b.y - a.y) || 1, s = signedArea(points) >= 0 ? 1 : -1;
   return { x: (s * (b.y - a.y)) / l, y: (-s * (b.x - a.x)) / l };
 }
 
@@ -229,7 +227,7 @@ export function sharedChain(shared: { owner: { room: number; wall: number }; oth
  * face, so the two rooms share one wall however the clicks landed. Corners are re-found where neighbouring wall lines meet.
  * `joined[i]`: wall i was laid onto a neighbour. `skip[i]`: leave wall i as drawn (an end placed with snapping off).
  */
-export function joinToNeighbours(points: Vec2[], rooms: SnapRoom[], skip: boolean[] = [], tolCm = 40, tolDeg = 6): { points: Vec2[]; joined: boolean[] } {
+export function joinToNeighbours(points: Vec2[], rooms: SnapRoom[], skip: boolean[] = [], tolCm = 40, tolDeg = 8): { points: Vec2[]; joined: boolean[] } {
   const n = points.length, sin = Math.sin((tolDeg * Math.PI) / 180);
   const lines = points.map((a, i) => {
     const b = points[(i + 1) % n], L = Math.hypot(b.x - a.x, b.y - a.y);
@@ -242,14 +240,13 @@ export function joinToNeighbours(points: Vec2[], rooms: SnapRoom[], skip: boolea
         if (fl < 1e-9) continue;
         let fu = { x: (fb.x - fa.x) / fl, y: (fb.y - fa.y) / fl };
         if (Math.abs(u.x * fu.y - u.y * fu.x) > sin) continue; // not (nearly) parallel
-        const ia = r.inner[w], ib = r.inner[(w + 1) % m];
-        const out = { x: (fa.x + fb.x - ia.x - ib.x) / 2, y: (fa.y + fb.y - ia.y - ib.y) / 2 }; // the neighbour's outward side
-        if (out.x * nrm.x + out.y * nrm.y >= 0) continue; // must face this room
+        const rn = wallNormal(r.inner, w); // neighbour's outward unit normal, perpendicular to the wall
+        if (rn.x * nrm.x + rn.y * nrm.y >= 0) continue; // must face this room
         const off = (p: Vec2) => Math.abs((p.x - fa.x) * fu.y - (p.y - fa.y) * fu.x);
         if (off(a) > tolCm || off(b) > tolCm) continue;
         const ta = (a.x - fa.x) * fu.x + (a.y - fa.y) * fu.y, tb = (b.x - fa.x) * fu.x + (b.y - fa.y) * fu.y;
         const overlap = Math.min(fl, Math.max(ta, tb)) - Math.max(0, Math.min(ta, tb));
-        if (overlap < L / 2) continue;
+        if (overlap < Math.min(L, fl) / 2) continue;
         if (fu.x * u.x + fu.y * u.y < 0) fu = { x: -fu.x, y: -fu.y }; // keep this wall's direction
         const score = overlap - (off(a) + off(b));
         if (!best || score > best.score) best = { p: fa, u: fu, score };
@@ -270,6 +267,27 @@ export function joinToNeighbours(points: Vec2[], rooms: SnapRoom[], skip: boolea
     return { x: l0.p.x + l0.u.x * t, y: l0.p.y + l0.u.y * t };
   });
   return { points: out, joined };
+}
+
+/** True when wall i already lies on a neighbour room's inner wall line (same facing, within WALL_COINCIDE_TOL). */
+export function wallAlignedWithNeighbour(points: Vec2[], i: number, rooms: SnapRoom[]): boolean {
+  const n = points.length;
+  if (n < 3) return false;
+  const a = points[i], b = points[(i + 1) % n];
+  if (Math.hypot(b.x - a.x, b.y - a.y) < 1e-9) return false;
+  const nrm = wallNormal(points, i), cosTol = Math.cos((1 * Math.PI) / 180);
+  for (const r of rooms) {
+    const m = r.inner.length;
+    if (m < 3) continue;
+    for (let w = 0; w < m; w++) {
+      const rn = wallNormal(r.inner, w);
+      if (nrm.x * rn.x + nrm.y * rn.y < cosTol) continue;
+      const ra = r.inner[w];
+      if (Math.abs((a.x - ra.x) * rn.x + (a.y - ra.y) * rn.y) <= WALL_COINCIDE_TOL
+        && Math.abs((b.x - ra.x) * rn.x + (b.y - ra.y) * rn.y) <= WALL_COINCIDE_TOL) return true;
+    }
+  }
+  return false;
 }
 
 /** "Join walls": when wall i of room `roomId` has a near-miss (wallNearMisses), that mark and the room's points with the wall slid flush. */

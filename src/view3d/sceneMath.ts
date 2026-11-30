@@ -1,11 +1,71 @@
 import { CM_TO_M, type Opening, type PlacedItem, type Room, type Size3, type Vec2 } from '../types';
-import { getOpeningGeometry, itemPolygon, pointInPolygon, polygonCentroid } from '../core/geometry';
+import { getOpeningGeometry, itemPolygon, pointInPolygon, polygonCentroid, signedArea } from '../core/geometry';
 import { passageHole, type Passage } from './walk';
 
 /** Plan point (cm) → world position (m), on the floor. */
 export const planToWorld = (x: number, y: number, lift = 0): [number, number, number] => [x * CM_TO_M, lift, y * CM_TO_M];
 /** Plan rotation (deg, clockwise on screen) → three.js rotation.y. */
 export const itemRotationY = (deg: number): number => -deg * Math.PI / 180;
+
+const PATIO_NAME_RE = /\b(porch|patio|balcony|deck|terrace)\b/i;
+const CLOSET_NAME_RE = /\b(closet|pantry)\b/i;
+
+/** True when a room's name denotes an outdoor patio/porch/balcony/deck/terrace. */
+export const isPatioRoom = (name: string): boolean => PATIO_NAME_RE.test(name);
+
+/** True when a room's name denotes a closet or pantry. */
+export const isClosetRoom = (name: string): boolean => CLOSET_NAME_RE.test(name);
+
+/**
+ * True when an 'open' opening on `wall` faces the exterior rather than another room in `otherRooms`.
+ * Probes along the wall's outward normal across the wall thickness to see if another room lies immediately outside.
+ */
+export function isExteriorOpen(
+  room: Pick<Room, 'id' | 'wallThickness'>,
+  wall: Pick<WallInfo, 'a' | 'length' | 'angle' | 'normalIn'>,
+  opening: Pick<Opening, 'kind' | 'offset' | 'width'>,
+  otherRooms: readonly Pick<Room, 'id' | 'points' | 'wallThickness'>[],
+): boolean {
+  if (opening.kind !== 'open') return false;
+  const u = Math.max(0, Math.min(wall.length, opening.offset));
+  const cx = wall.a.x + Math.cos(wall.angle) * u;
+  const cy = wall.a.y + Math.sin(wall.angle) * u;
+  const ox = -wall.normalIn.x;
+  const oy = -wall.normalIn.y;
+  const t = room.wallThickness;
+  const probes = [5, t + 5, t + 22, t + 45];
+  for (const other of otherRooms) {
+    if (other.id === room.id || other.points.length < 3) continue;
+    for (const d of probes) {
+      if (pointInPolygon({ x: cx + ox * d, y: cy + oy * d }, other.points)) return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * Computes 1 or 2 balanced ceiling light fixture positions (plan cm) inside a room polygon.
+ * Small/medium rooms get 1 fixture at the centroid; larger elongated rooms get 2 symmetrical fixtures if both fall inside.
+ */
+export function ceilingLightPositions(points: Vec2[]): Vec2[] {
+  if (points.length < 3) return [];
+  const c = polygonCentroid(points);
+  const xs = points.map((p) => p.x);
+  const ys = points.map((p) => p.y);
+  const w = Math.max(...xs) - Math.min(...xs);
+  const h = Math.max(...ys) - Math.min(...ys);
+  const area = Math.abs(signedArea(points));
+  const longSpan = Math.max(w, h);
+  if (longSpan >= 460 && area >= 150000) {
+    const off = longSpan * 0.24;
+    const p1: Vec2 = w >= h ? { x: c.x - off, y: c.y } : { x: c.x, y: c.y - off };
+    const p2: Vec2 = w >= h ? { x: c.x + off, y: c.y } : { x: c.x, y: c.y + off };
+    if (pointInPolygon(p1, points) && pointInPolygon(p2, points)) return [p1, p2];
+  }
+  if (pointInPolygon(c, points)) return [c];
+  // Fallback for concave polygons whose centroid falls outside: midpoint of first interior-ish diagonal
+  return [{ x: (Math.min(...xs) + Math.max(...xs)) / 2, y: (Math.min(...ys) + Math.max(...ys)) / 2 }];
+}
 
 /** A solid rectangle of a wall in wall-local cm: u along the wall from points[i], y up. */
 export interface WallPiece { u0: number; u1: number; y0: number; y1: number }
@@ -48,12 +108,6 @@ export interface WallInfo {
   pieces: WallPiece[];
   openings: Opening[];
 }
-
-const signedArea = (pts: Vec2[]) => {
-  let s = 0;
-  for (let i = 0; i < pts.length; i++) { const p = pts[i], q = pts[(i + 1) % pts.length]; s += p.x * q.y - q.x * p.y; }
-  return s / 2;
-};
 
 /**
  * `passages`: door passages of the whole house; any that cross this room's walls are cut out of them too.

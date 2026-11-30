@@ -43,6 +43,9 @@ export function surfaceFor(category: Category, role: PartRole, mat: Material): S
     case 'tv': return role === 'accent' ? 'screen' : role === 'frame' ? (mat === 'plastic' ? 'wood' : mat) : 'plastic';
     case 'shelf': return role === 'accent' ? 'paper' : mat;
     case 'dresser': case 'nightstand': case 'desk': return role === 'accent' ? 'metal' : mat;
+    case 'bathroom': return role === 'accent' ? 'metal' : role === 'frame' ? mat : 'ceramic';
+    case 'kitchen': return role === 'accent' ? 'metal' : role === 'frame' ? mat : mat === 'metal' ? 'metal' : 'ceramic';
+    case 'laundry': return role === 'cushion' ? 'screen' : role === 'accent' ? 'metal' : 'plastic';
     default: return mat;
   }
 }
@@ -98,20 +101,29 @@ function detailMap(kind: NonNullable<SurfaceDef['detail']>): Texture | null {
   return tex;
 }
 
+const MAX_MATERIALS = 200;
 const materials = new Map<string, MeshStandardMaterial>();
-/** Shared, memoised PBR material (never disposed: the set of colours in a session is small). */
+/** Shared, memoised PBR material (bounded LRU-style cache; oldest material is disposed on eviction). */
 export function getSurfaceMaterial(color: string, surface: Surface = 'fabric', map: Texture | null = null): MeshStandardMaterial {
   const key = `${color}|${surface}|${map?.uuid ?? ''}`;
   let m = materials.get(key);
-  if (!m) {
-    const d = SURFACES[surface] ?? SURFACES.fabric;
-    m = new MeshStandardMaterial({
-      color, roughness: d.roughness, metalness: d.metalness, envMapIntensity: d.env ?? 1,
-      map: map ?? (d.detail ? detailMap(d.detail) : null),
-    });
-    if (surface === 'glass') { m.transparent = true; m.opacity = 0.22; m.depthWrite = false; }
-    if (surface === 'shade') { m.emissive = new Color(color); m.emissiveIntensity = 0.28; } // a lit lamp shade glows softly
+  if (m) {
+    // Refresh recency so actively used colours are not evicted while dragging a colour picker.
+    materials.delete(key);
     materials.set(key, m);
+    return m;
+  }
+  const d = SURFACES[surface] ?? SURFACES.fabric;
+  m = new MeshStandardMaterial({
+    color, roughness: d.roughness, metalness: d.metalness, envMapIntensity: d.env ?? 1,
+    map: map ?? (d.detail ? detailMap(d.detail) : null),
+  });
+  if (surface === 'glass') { m.transparent = true; m.opacity = 0.22; m.depthWrite = false; }
+  if (surface === 'shade') { m.emissive = new Color(color); m.emissiveIntensity = 0.28; } // a lit lamp shade glows softly
+  materials.set(key, m);
+  if (materials.size > MAX_MATERIALS) {
+    const oldest = materials.keys().next().value;
+    if (oldest !== undefined) { materials.get(oldest)?.dispose(); materials.delete(oldest); }
   }
   return m;
 }

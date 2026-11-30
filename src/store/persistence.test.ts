@@ -3,7 +3,10 @@ import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { clear, get, set } from 'idb-keyval';
 import type { Project } from '../types';
 
-vi.mock('../core/geometry', () => ({ rectRoomPoints: () => [], polygonCentroid: () => ({ x: 0, y: 0 }) }));
+vi.mock('../core/geometry', async () => {
+  const actual = await vi.importActual<typeof import('../core/geometry')>('../core/geometry');
+  return { ...actual, rectRoomPoints: () => [], polygonCentroid: () => ({ x: 0, y: 0 }) };
+});
 vi.mock('../models/presets', () => ({ PRESETS: [] }));
 
 import { orphanBlobIds } from './blobs';
@@ -37,6 +40,7 @@ describe('isProject', () => {
       withRoom((r) => { (r as { points: unknown }).points = 'abc'; }),
       withRoom((r) => { r.openings[0].wall = 3; }),
       withRoom((r) => { r.layouts = []; }),
+      withRoom((r) => { r.activeLayoutId = 'missing-layout'; }),
       withRoom((r) => { (r.layouts[0].items[0] as { x: unknown }).x = '1'; }),
       withRoom((r) => { (r as { layouts: unknown }).layouts = [{ id: 'l', name: 'x' }]; }),
       { ...emptyProject(), rooms: [null] },
@@ -57,7 +61,7 @@ describe('initPersistence', () => {
   beforeEach(async () => { await clear(); vi.resetModules(); });
   const load = async (locks?: Partial<LockManager>) => {
     vi.stubGlobal('navigator', { ...navigator, locks });
-    const persistence = await import('./persistence');
+    const persistence = await import('./floorPlans');
     const { useStore } = await import('./store');
     await persistence.initPersistence();
     vi.unstubAllGlobals();

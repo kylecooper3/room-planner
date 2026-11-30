@@ -10,7 +10,8 @@
 //   room-planner/project      legacy single project: migrated into the first plan, then kept (so an older version still opens it)
 import { create } from 'zustand';
 import { del, get, keys, set } from 'idb-keyval';
-import type { ItemDef, Project, Vec2 } from '../types';
+import type { ItemDef, Project } from '../types';
+import { polygonArea } from '../core/geometry';
 import { THEME } from '../theme';
 import { emptyProject, useStore, withoutDef } from './store';
 import { exportProject, importProject, isProject, referencedBlobIds } from './projectFile';
@@ -57,7 +58,6 @@ const DEBOUNCE_MS = 400;
 const UNTITLED = 'Untitled floor plan';
 
 // ───────── derived meta ─────────
-const area = (pts: Vec2[]) => Math.abs(pts.reduce((s, p, i) => { const q = pts[(i + 1) % pts.length]; return s + p.x * q.y - q.x * p.y; }, 0)) / 2;
 const r1 = (n: number) => Math.round(n * 10) / 10;
 
 /** Room outlines fitted to a viewBox. Numbers only (no names/text), so it is safe to inject as markup. */
@@ -76,7 +76,7 @@ export const floorPlanThumbnail = (p: Pick<Project, 'rooms'>): string => {
 
 const metaOf = (id: string, p: Project, createdAt: number, now = Date.now()): FloorPlanMeta => ({
   id, name: p.name, createdAt, updatedAt: now, roomCount: p.rooms.length,
-  areaCm2: p.rooms.reduce((s, r) => s + area(r.points), 0), thumbnailSvg: floorPlanThumbnail(p),
+  areaCm2: p.rooms.reduce((s, r) => s + polygonArea(r.points), 0), thumbnailSvg: floorPlanThumbnail(p),
 });
 
 // ───────── state ─────────
@@ -118,18 +118,13 @@ const writeMeta = async (id: string, project: Project) => {
   if (old) await setPlans(useFloorPlans.getState().plans.map((m) => (m.id === id ? metaOf(id, project, old.createdAt) : m)));
 };
 
-/** Writes a plan record and refreshes its meta. The record write starts synchronously (matters on pagehide). */
-const savePlan = (id: string, project: Project): Promise<void> => {
-  if (!findMeta(id)) return Promise.resolve(); // deleted meanwhile: never resurrect its record
-  const record = set(PLAN(id), project);
+/** Writes a plan record and refreshes its meta inside the serial queue so saves never race with deleteFloorPlan. */
+const savePlan = (id: string, project: Project): Promise<void> => serial(async () => {
+  if (!findMeta(id)) return; // deleted meanwhile: never resurrect its record
   stuff = project.library; // the open plan holds the whole shared list, so its library IS the shared list now
-  const shared = set(STUFF, stuff);
-  return serial(async () => {
-    await record;
-    await shared;
-    await writeMeta(id, project);
-  });
-};
+  await Promise.all([set(PLAN(id), project), set(STUFF, stuff)]);
+  await writeMeta(id, project);
+});
 
 const onPageHide = () => void flush();
 // The desktop window can close without a pagehide; hidden is the last reliable moment to save.

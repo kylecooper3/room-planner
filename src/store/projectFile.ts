@@ -1,6 +1,6 @@
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { CATEGORIES, MATERIALS, PART_ROLES, type ExportProject, type ImportProject, type Project } from '../types';
-import { getBlob, putBlobWithId } from './blobs';
+import { getBlob, putBlob } from './blobs';
 
 export const PROJECT_FILE_EXTENSION = '.roomplan';
 const FORMAT = 'room-planner';
@@ -20,15 +20,19 @@ const isVec = (v: unknown) => isObj(v) && num(v.x) && num(v.y);
 const isOpening = (n: number) => (v: unknown) => isObj(v) && str(v.id) && oneOf(v.kind, ['door', 'window', 'outlet', 'radiator', 'open'] as const)
   && Number.isInteger(v.wall) && (v.wall as number) >= 0 && (v.wall as number) < n
   && num(v.offset) && pos(v.width) && num(v.height) && num(v.sill)
-  && (v.swing === undefined || (isObj(v.swing) && oneOf(v.swing.hinge, ['start', 'end'] as const) && oneOf(v.swing.side, ['in', 'out'] as const)));
+  && (v.swing === undefined || (isObj(v.swing) && oneOf(v.swing.hinge, ['start', 'end'] as const) && oneOf(v.swing.side, ['in', 'out'] as const)))
+  && (v.doorStyle === undefined || oneOf(v.doorStyle, ['single', 'bifold', 'sliding'] as const));
 const hex = (v: unknown) => str(v) && /^#[0-9a-f]{6}$/i.test(v);
 const isItem = (v: unknown) => isObj(v) && str(v.id) && str(v.defId) && num(v.x) && num(v.y) && num(v.rotation)
   && (v.colors === undefined || (isObj(v.colors) && Object.entries(v.colors).every(([k, c]) => oneOf(k, PART_ROLES) && hex(c))));
 const isLayout = (v: unknown) => isObj(v) && str(v.id) && str(v.name) && arr(v.items, isItem);
+const isFreeWall = (v: unknown) => isObj(v) && str(v.id) && isVec(v.a) && isVec(v.b) && (v.thickness === undefined || pos(v.thickness));
 const isRoom = (v: unknown) => isObj(v) && str(v.id) && str(v.name) && arr(v.points, isVec) && v.points.length >= 3
   && pos(v.ceilingHeight) && num(v.wallThickness) && v.wallThickness >= 0 && str(v.wallColor)
   && oneOf(v.floor, ['wood', 'carpet', 'tile'] as const)
-  && arr(v.openings, isOpening(v.points.length)) && arr(v.layouts, isLayout) && v.layouts.length >= 1 && str(v.activeLayoutId);
+  && arr(v.openings, isOpening(v.points.length)) && (v.walls === undefined || arr(v.walls, isFreeWall))
+  && arr(v.layouts, isLayout) && v.layouts.length >= 1
+  && str(v.activeLayoutId) && (v.layouts as { id: string }[]).some((l) => l.id === v.activeLayoutId);
 const isModel = (v: unknown) => isObj(v) && (v.kind === 'mesh' ? str(v.meshId)
   : v.kind === 'parametric' && oneOf(v.category, CATEGORIES) && oneOf(v.material, MATERIALS)
     && isObj(v.style) && Object.values(v.style).every((x) => ['number', 'string', 'boolean'].includes(typeof x))
@@ -79,10 +83,21 @@ export const importProject: ImportProject = async (file) => {
   if (json.version !== VERSION) throw new Error(`Unsupported Room Planner file version: ${String(json.version)}.`);
   if (!isProject(json.project)) throw new Error('The Room Planner file is damaged (invalid project data).');
   const types = json.blobTypes ?? {};
-  for (const [path, bytes] of Object.entries(files)) {
-    if (!path.startsWith('blobs/')) continue;
-    const id = path.slice('blobs/'.length);
-    await putBlobWithId(id, new Blob([new Uint8Array(bytes)], { type: types[id] ?? '' }));
+  // Only import blobs the project actually references, under fresh ids so an import can never overwrite another plan's images.
+  const remap = new Map<string, string>();
+  for (const oldId of referencedBlobIds(json.project)) {
+    const bytes = files[`blobs/${oldId}`];
+    if (!bytes) continue;
+    remap.set(oldId, await putBlob(new Blob([new Uint8Array(bytes)], { type: types[oldId] ?? '' })));
   }
-  return json.project;
+  const mapId = (id: string | undefined) => (id ? (remap.get(id) ?? id) : id);
+  return {
+    ...json.project,
+    ...(json.project.underlay ? { underlay: { ...json.project.underlay, imageId: mapId(json.project.underlay.imageId)! } } : {}),
+    library: json.project.library.map((d) => ({
+      ...d,
+      ...(d.photoId ? { photoId: mapId(d.photoId) } : {}),
+      model: d.model.kind === 'mesh' ? { ...d.model, meshId: mapId(d.model.meshId)! } : d.model,
+    })),
+  };
 };

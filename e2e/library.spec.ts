@@ -75,9 +75,9 @@ test('floor-plan library: demo, new plan from dimensions, switch, rename, delete
   await expect(card(page, 'Guest room copy')).toHaveCount(1);
 
   // Delete (after confirming) removes exactly that plan.
-  page.once('dialog', (d) => d.accept());
   await card(page, 'Guest room copy').getByTestId('plan-card-menu').click();
   await page.getByTestId('plan-card-delete').click();
+  await page.getByTestId('confirm-ok').click();
   await expect(page.getByTestId('plan-card')).toHaveCount(2);
   expect((await floorPlans(page)).plans.map((p) => p.name).sort()).toEqual(['Guest room', 'Our flat']);
 });

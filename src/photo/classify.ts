@@ -5,7 +5,7 @@ const PROTOTYPES: Record<Category, [number, number, number]> = {
   sofa: [210, 90, 85], armchair: [85, 85, 90], chair: [50, 45, 85], bed: [200, 150, 55],
   table: [160, 90, 75], desk: [130, 65, 75], dresser: [120, 50, 85], shelf: [80, 30, 180],
   nightstand: [50, 40, 55], lamp: [40, 40, 160], rug: [200, 150, 1.5], plant: [45, 45, 100],
-  tv: [120, 8, 70], box: [40, 30, 30],
+  tv: [120, 8, 70], kitchen: [90, 60, 90], bathroom: [150, 75, 60], laundry: [68, 72, 98], box: [40, 30, 30],
 };
 
 /** Fallback classifier: ranks categories by log-ratio distance of W×D×H to typical sizes (footprint orientation-free). */
@@ -30,7 +30,8 @@ export const CLIP_PROMPTS: Record<Category, string> = {
   sofa: 'a photo of a sofa', armchair: 'a photo of an armchair', chair: 'a photo of a chair', bed: 'a photo of a bed',
   table: 'a photo of a table', desk: 'a photo of a desk', dresser: 'a photo of a dresser', shelf: 'a photo of a bookshelf',
   nightstand: 'a photo of a nightstand', lamp: 'a photo of a lamp', rug: 'a photo of a rug', plant: 'a photo of a potted plant',
-  tv: 'a photo of a television on a media console', box: 'a photo of a storage box',
+  tv: 'a photo of a television on a media console', kitchen: 'a photo of a kitchen appliance or counter',
+  bathroom: 'a photo of a bathroom fixture', laundry: 'a photo of a washing machine or dryer', box: 'a photo of a storage box',
 };
 
 /** Maps CLIP {label, score} output back to sorted category suggestions. */

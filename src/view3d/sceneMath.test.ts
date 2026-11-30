@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Opening, Vec2 } from '../types';
 
-vi.mock('../core/geometry', () => ({
+vi.mock('../core/geometry', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../core/geometry')>()),
   pointInPolygon: (p: Vec2, poly: Vec2[]) => {
     let inside = false;
     for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
@@ -12,7 +13,8 @@ vi.mock('../core/geometry', () => ({
   },
 }));
 
-const { splitWall, buildWalls, wallFacesAway, planToWorld, itemRotationY } = await import('./sceneMath');
+const { splitWall, buildWalls, wallFacesAway, planToWorld, itemRotationY, isPatioRoom, isClosetRoom, isExteriorOpen, ceilingLightPositions } = await import('./sceneMath');
+const { generateFoliageLayout } = await import('./Environment');
 
 const area = (ps: { u0: number; u1: number; y0: number; y1: number }[]) =>
   ps.reduce((s, p) => s + (p.u1 - p.u0) * (p.y1 - p.y0), 0);
@@ -83,6 +85,72 @@ describe('cutaway', () => {
         const p = { x: w.mid.x + w.normalIn.x * 10, y: w.mid.y + w.normalIn.y * 10 };
         expect(p.x > 0 && p.x < 400 && p.y > 0 && p.y < 300).toBe(true);
       }
+    }
+  });
+});
+
+describe('patio & realism helpers', () => {
+  it('identifies patio/porch/balcony/deck/terrace room names', () => {
+    expect(isPatioRoom('Porch')).toBe(true);
+    expect(isPatioRoom('Back Patio')).toBe(true);
+    expect(isPatioRoom('South Balcony')).toBe(true);
+    expect(isPatioRoom('Roof Deck')).toBe(true);
+    expect(isPatioRoom('Terrace')).toBe(true);
+    expect(isPatioRoom('Living Room')).toBe(false);
+    expect(isPatioRoom('Bedroom')).toBe(false);
+    expect(isPatioRoom('Kitchen')).toBe(false);
+  });
+
+  it('identifies closet and pantry room names', () => {
+    expect(isClosetRoom('Walk-in Closet')).toBe(true);
+    expect(isClosetRoom('Coat Closet')).toBe(true);
+    expect(isClosetRoom('Pantry')).toBe(true);
+    expect(isClosetRoom('Hall closet')).toBe(true);
+    expect(isClosetRoom('Bedroom')).toBe(false);
+    expect(isClosetRoom('Living Room')).toBe(false);
+    expect(isClosetRoom('Porch Storage')).toBe(false);
+  });
+
+  it('distinguishes exterior open walls from interior open walls facing another room', () => {
+    const porchPts: Vec2[] = [{ x: 0, y: 0 }, { x: 300, y: 0 }, { x: 300, y: 180 }, { x: 0, y: 180 }];
+    const livingPts: Vec2[] = [{ x: 0, y: 192 }, { x: 300, y: 192 }, { x: 300, y: 500 }, { x: 0, y: 500 }];
+    const porch = { id: 'porch', points: porchPts, openings: [] as Opening[], wallThickness: 12, ceilingHeight: 250 };
+    const living = { id: 'living', points: livingPts, wallThickness: 12 };
+    const walls = buildWalls(porch);
+    // Wall 0 (north, y=0) faces outdoors; wall 2 (south, y=180) faces living room across 12 cm wall
+    const northOpen: Opening = { id: 'o1', kind: 'open', wall: 0, offset: 150, width: 280, height: 250, sill: 0 };
+    const southOpen: Opening = { id: 'o2', kind: 'open', wall: 2, offset: 150, width: 280, height: 250, sill: 0 };
+    const northDoor: Opening = { id: 'o3', kind: 'door', wall: 0, offset: 150, width: 90, height: 210, sill: 0 };
+    expect(isExteriorOpen(porch, walls[0], northOpen, [living])).toBe(true);
+    expect(isExteriorOpen(porch, walls[2], southOpen, [living])).toBe(false);
+    expect(isExteriorOpen(porch, walls[0], northDoor, [living])).toBe(false);
+  });
+
+  it('places 1 ceiling light in medium rooms and 2 balanced lights in large rooms', () => {
+    const small: Vec2[] = [{ x: 0, y: 0 }, { x: 300, y: 0 }, { x: 300, y: 260 }, { x: 0, y: 260 }];
+    const large: Vec2[] = [{ x: 0, y: 0 }, { x: 600, y: 0 }, { x: 600, y: 400 }, { x: 0, y: 400 }];
+    const pSmall = ceilingLightPositions(small);
+    const pLarge = ceilingLightPositions(large);
+    expect(pSmall).toHaveLength(1);
+    expect(pSmall[0].x).toBeCloseTo(150);
+    expect(pSmall[0].y).toBeCloseTo(130);
+    expect(pLarge).toHaveLength(2);
+    expect(pLarge[0].x).toBeLessThan(300);
+    expect(pLarge[1].x).toBeGreaterThan(300);
+  });
+
+  it('places all outdoor trees and shrubs strictly outside the house bounding box with >= 2.5 m margin', () => {
+    const box = { minX: -4, maxX: 6, minZ: -3, maxZ: 5 };
+    const { trees, shrubs } = generateFoliageLayout(box);
+    expect(trees.length).toBeGreaterThan(15);
+    expect(shrubs.length).toBeGreaterThan(10);
+    for (const item of [...trees, ...shrubs]) {
+      const outside =
+        item.x <= box.minX - 2.5 ||
+        item.x >= box.maxX + 2.5 ||
+        item.z <= box.minZ - 2.5 ||
+        item.z >= box.maxZ + 2.5;
+      expect(outside).toBe(true);
     }
   });
 });

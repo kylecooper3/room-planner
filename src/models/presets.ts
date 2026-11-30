@@ -17,6 +17,9 @@ const COLORS: Record<Category, PartColors> = {
   rug: { body: '#cdc4b5', cushion: '#ddd5c8', frame: '#8e8170', accent: '#8e8170' },
   plant: { body: '#e0dcd5', cushion: '#56704a', frame: '#4a3b2e', accent: '#6a8559' },
   tv: { body: '#1f2023', cushion: '#3a3b3f', frame: '#2f3033', accent: '#2a2c31' },
+  kitchen: { body: '#e6e2da', cushion: '#cbc6bc', frame: '#8c7258', accent: '#9fa5ad' },
+  bathroom: { body: '#f5f4f0', cushion: '#e2e6e9', frame: '#8a6d52', accent: '#b5bac0' },
+  laundry: { body: '#eef0f2', cushion: '#2e343d', frame: '#b4bac2', accent: '#4e5560' },
   box: { body: '#b9ae9e', cushion: '#d6ccbd', frame: '#7d6650', accent: '#5f6670' },
 };
 
@@ -30,6 +33,9 @@ export const defaultClearances: DefaultClearances = (category, _size, units) => 
     case 'chair': return [{ kind: 'chair', side: 'back', depth: 45, label: 'chair push-back' }];
     case 'bed': return [{ kind: 'walkway', side: 'front', depth: WALKWAY_CM[units], label: 'walkway' }];
     case 'shelf': return [{ kind: 'access', side: 'front', depth: 60, label: 'access space' }];
+    case 'bathroom': return [{ kind: 'access', side: 'front', depth: 60, label: 'access space' }];
+    case 'kitchen': return [{ kind: 'access', side: 'front', depth: 60, label: 'work space' }];
+    case 'laundry': return [{ kind: 'drawer', side: 'front', depth: 70, label: 'door swing space' }];
     default: return [];
   }
 };
@@ -85,4 +91,29 @@ export const PRESETS: ItemDef[] = [
   preset('wardrobe', 'Wardrobe', 'dresser', { w: 100, d: 60, h: 200 }, { drawerRows: 1, drawerCols: 2, legHeight: 5, handleStyle: 'bar' },
     { material: 'wood', clearances: [{ kind: 'drawer', side: 'front', depth: 55, label: 'door swing space' }] }),
   preset('tv', 'TV 55"', 'tv', { w: 123, d: 27, h: 76 }, { mount: 'stand' }, { material: 'plastic' }),
+  preset('kitchen-counter', 'Kitchen counter', 'kitchen', { w: 90, d: 60, h: 90 }, { kind: 'counter' },
+    { material: 'wood', clearances: [{ kind: 'drawer', side: 'front', depth: 50, label: 'cabinet pull-out' }] }),
+  preset('kitchen-sink', 'Kitchen sink', 'kitchen', { w: 90, d: 60, h: 108 }, { kind: 'sink' },
+    { material: 'wood', clearances: [{ kind: 'access', side: 'front', depth: 60, label: 'sink workspace' }] }),
+  preset('stove', 'Stove / range', 'kitchen', { w: 76, d: 66, h: 104 }, { kind: 'stove' },
+    {
+      material: 'metal',
+      colors: { body: '#d4d7dc', cushion: '#2b2d31', frame: '#232528', accent: '#9ea3ab' },
+      clearances: [{ kind: 'drawer', side: 'front', depth: 75, label: 'oven door space' }],
+    }),
+  preset('fridge', 'Refrigerator', 'kitchen', { w: 76, d: 72, h: 178 }, { kind: 'fridge' },
+    {
+      material: 'metal',
+      colors: { body: '#cfd3d8', cushion: '#dde0e4', frame: '#6b7078', accent: '#9ea3ab' },
+      clearances: [{ kind: 'drawer', side: 'front', depth: 75, label: 'door swing space' }],
+    }),
+  preset('bathtub', 'Bathtub', 'bathroom', { w: 152, d: 76, h: 55 }, { kind: 'bathtub' },
+    { material: 'plastic', clearances: [{ kind: 'access', side: 'front', depth: 60, label: 'bath access' }] }),
+  preset('toilet', 'Toilet', 'bathroom', { w: 40, d: 70, h: 78 }, { kind: 'toilet' },
+    { material: 'plastic', clearances: [{ kind: 'access', side: 'front', depth: 60, label: 'front clearance' }] }),
+  preset('vanity', 'Bathroom vanity', 'bathroom', { w: 76, d: 52, h: 85 }, { kind: 'vanity' },
+    { material: 'wood', clearances: [{ kind: 'drawer', side: 'front', depth: 55, label: 'vanity access' }] }),
+  preset('washer', 'Washer', 'laundry', { w: 68, d: 72, h: 98 }, { kind: 'washer' }, { material: 'metal' }),
+  preset('dryer', 'Dryer', 'laundry', { w: 68, d: 72, h: 98 }, { kind: 'dryer' },
+    { material: 'metal', colors: { cushion: '#d8dce2' } }),
 ];

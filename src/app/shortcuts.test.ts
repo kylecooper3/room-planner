@@ -39,6 +39,7 @@ describe('handleShortcut', () => {
     ['s', key('s'), 'setUI', [{ snap: false }]],
     ['c', key('c'), 'setUI', [{ showClearances: false }]],
     ['v', key('v'), 'setUI', [{ tool: 'select' }]],
+    ['m', key('m'), 'setUI', [{ tool: 'measure' }]],
     ['2', key('2'), 'setUI', [{ view: '3d' }]],
     ['4', key('4'), 'setUI', [{ view: 'compare' }]],
     ['?', key('?', { shiftKey: true }), 'setUI', [{ dialog: 'help' }]],
@@ -88,11 +89,16 @@ describe('handleShortcut', () => {
     expect(fns.select).toHaveBeenCalledWith(null);
   });
 
-  test('Backspace and Esc are left to the draw-room tool', () => {
+  test('Backspace and Esc are left to the draw-room tool, and Esc to measure', () => {
     const { state, fns } = mockState({ ...item, tool: 'draw-room' });
     expect(handleShortcut(key('Backspace'), state)).toBe(false);
     expect(handleShortcut(key('Escape'), state)).toBe(false);
     expect(fns.deleteItem).not.toHaveBeenCalled();
+    const m = mockState({ tool: 'measure' });
+    expect(handleShortcut(key('Escape'), m.state)).toBe(false);
+    const in3d = mockState({ view: '3d' });
+    expect(handleShortcut(key('m'), in3d.state)).toBe(true);
+    expect(in3d.fns.setUI).toHaveBeenCalledWith({ tool: 'measure', view: 'plan' });
   });
 
   test('arrows ignored in walk mode', () => {

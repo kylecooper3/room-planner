@@ -8,7 +8,7 @@ import { useTrace } from '../floorplan/traceSession';
 import { fitToInk } from '../floorplan/inkMask';
 import { DrawHud, Loupe } from './DrawAids';
 import { RoomNamePopover } from './RoomNamePopover';
-import { joinToNeighbours } from './wallEdit';
+import { joinToNeighbours, wallAlignedWithNeighbour } from './wallEdit';
 import { cornerAngle, isRightAngle, snapPoint } from './drawSnap';
 import type { InkSnap, SnapHit, SnapRoom } from './drawSnap';
 import { Label, SnapMarker, pts } from './planShapes';
@@ -45,9 +45,12 @@ export function useDrawRoom({ tool, readOnly, cursor, rooms, snapRooms, ink, k, 
     const st = useStore.getState();
     // Walls drawn roughly along a neighbour's wall are laid exactly onto it (one shared wall), wherever the clicks landed.
     const { points, joined } = joinToNeighbours(merged, snapRooms, merged.map((a, i) => freeOf.current.has(a) || freeOf.current.has(merged[(i + 1) % merged.length])));
-    // Over a plan image: the other walls move onto the inner edge of the ink lines they were drawn on.
-    const fit = ink?.band ? fitToInk(points, ink.band, joined.map((j, i) => j || attached(points[i], points[(i + 1) % points.length]))) : null;
-    st.setUI({ namingRoomId: st.addRoom({ ...(fit ?? {}), points: mergeCollinear(fit ? fit.points : points) }) });
+    // Over a plan image: unjoined walls move onto the inner edge of the ink lines they were drawn on,
+    // while walls already aligned to a neighbour stay put. Existing plans keep one consistent wallThickness.
+    const keep = joined.map((j, i) => j || attached(points[i], points[(i + 1) % points.length]) || wallAlignedWithNeighbour(points, i, snapRooms));
+    const fit = ink?.band ? fitToInk(points, ink.band, keep) : null;
+    const wallThickness = rooms.length > 0 ? rooms[0].wallThickness : fit?.wallThickness;
+    st.setUI({ namingRoomId: st.addRoom({ ...(wallThickness !== undefined ? { wallThickness } : {}), points: mergeCollinear(fit ? fit.points : points) }) });
     setDrawPts([]);
   };
   const doneDraw = () => {

@@ -39,6 +39,8 @@ export interface SnapInput {
   free?: boolean;
   /** The neighbour wall the previous point is attached to: near its line, the point stays exactly on it (see snapPoint). */
   follow?: { roomId: string; wall: number } | null;
+  /** Snap onto rooms' inner wall faces (within SNAP_PX) instead of outer faces: for interior stub walls (FreeWall). */
+  innerFace?: boolean;
 }
 
 const d2 = (a: Vec2, b: Vec2) => Math.hypot(a.x - b.x, a.y - b.y);
@@ -77,12 +79,22 @@ function crossing(poly: Vec2[], axis: 'x' | 'y', v: number, near: Vec2): { q: Ve
  */
 export function facePoints({ inner, outer }: SnapRoom): { p: Vec2; wall: number }[] {
   const out: { p: Vec2; wall: number }[] = [];
-  for (let i = 0; i < inner.length; i++) {
+  const n = inner.length;
+  for (let i = 0; i < n; i++) {
     const a = outer[i], b = outer[(i + 1) % outer.length], l2 = (b.x - a.x) ** 2 + (b.y - a.y) ** 2;
     if (!l2) continue;
-    for (const c of [inner[i], inner[(i + 1) % inner.length]]) {
+    for (const c of [inner[i], inner[(i + 1) % n]]) {
       const s = ((c.x - a.x) * (b.x - a.x) + (c.y - a.y) * (b.y - a.y)) / l2;
       out.push({ p: { x: a.x + (b.x - a.x) * s, y: a.y + (b.y - a.y) * s }, wall: i });
+    }
+    // At an angled (non-90°) corner such as a 45° chamfer, the outer mitre vertex is where both faces meet.
+    const p0 = inner[(i - 1 + n) % n], p1 = inner[i], p2 = inner[(i + 1) % n];
+    const u1x = p1.x - p0.x, u1y = p1.y - p0.y, u2x = p2.x - p1.x, u2y = p2.y - p1.y;
+    const l1 = Math.hypot(u1x, u1y), l2i = Math.hypot(u2x, u2y);
+    if (l1 > 1e-9 && l2i > 1e-9) {
+      const dot = Math.abs(u1x * u2x + u1y * u2y) / (l1 * l2i);
+      const cross = Math.abs(u1x * u2y - u1y * u2x) / (l1 * l2i);
+      if (dot > 1e-3 && cross > 1e-3) out.push({ p: outer[i], wall: i });
     }
   }
   return out;
@@ -95,7 +107,7 @@ export function facePoints({ inner, outer }: SnapRoom): { p: Vec2; wall: number 
  * ANGLE_TOL_DEG of horizontal/vertical locks to it (right-angle assist) and only its free coordinate snaps; beyond that the
  * point follows the mouse.
  */
-export function snapPoint({ raw, prev, align, rooms, ink, pxPerCm, free, follow }: SnapInput): SnapHit {
+export function snapPoint({ raw, prev, align, rooms, ink, pxPerCm, free, follow, innerFace }: SnapInput): SnapHit {
   if (free || !(pxPerCm > 0)) return NONE(raw);
   const t = SNAP_PX / pxPerCm, tw = WALL_SNAP_PX / pxPerCm;
   const along = follow && followLine(raw, follow, rooms, tw);
@@ -108,33 +120,54 @@ export function snapPoint({ raw, prev, align, rooms, ink, pxPerCm, free, follow 
     : dy <= t && dy <= dx * tan ? 'y' : dx <= t && dx <= dy * tan ? 'x' : null;
 
   const cands: (SnapHit & { d: number })[] = [];
-  // Wall linking: anywhere across another room's wall band (± tw) lands on its OUTER face, where this room's outward wall
-  // coincides with it. Locked: where the locked line crosses that face. Unlocked: the projection, lined up along an
-  // axis-aligned face with known points (so a neighbour's inside corner carries over).
+  // Wall linking: innerFace snaps stub-wall endpoints onto rooms' inner faces (within SNAP_PX); otherwise anywhere
+  // across another room's wall band (± tw) lands on its OUTER face, where this room's outward wall coincides with it.
   let wall: Vec2 | null = null, wd = Infinity, link: SnapHit['link'];
   for (const { id, inner, outer } of rooms) {
     if (inner.length < 3) continue;
-    const o = projectOnWalls(outer, raw), di = projectOnWalls(inner, raw).distance;
-    if (!(o.distance <= tw || di <= tw || (pointInPolygon(raw, outer) && !pointInPolygon(raw, inner)))) continue;
-    let q: Vec2 | null, wi = o.wall;
-    const fa = outer[o.wall], fb = outer[(o.wall + 1) % outer.length];
-    if (prev && lock && Math.abs(fa[lock] - prev[lock]) <= WALL_COINCIDE_TOL && Math.abs(fb[lock] - prev[lock]) <= WALL_COINCIDE_TOL) {
-      q = { ...raw, [lock]: prev[lock] }; // drawing along the face itself: stays on it, linked to that wall
-    } else if (prev && lock) {
-      const c = crossing(outer, lock, prev[lock], raw);
-      q = c && d2(c.q, raw) <= o.distance + di + tw ? c.q : null; // else a far side of the room, not this band
-      if (c) wi = c.i;
+    let q: Vec2 | null, wi: number;
+    if (innerFace) {
+      const h = projectOnWalls(inner, raw);
+      if (h.distance > t) continue;
+      wi = h.wall;
+      const fa = inner[h.wall], fb = inner[(h.wall + 1) % inner.length];
+      if (prev && lock && Math.abs(fa[lock] - prev[lock]) <= WALL_COINCIDE_TOL && Math.abs(fb[lock] - prev[lock]) <= WALL_COINCIDE_TOL) {
+        q = { ...raw, [lock]: prev[lock] };
+      } else if (prev && lock) {
+        const c = crossing(inner, lock, prev[lock], raw);
+        q = c && d2(c.q, raw) <= t * Math.SQRT2 + 1e-6 ? c.q : null;
+        if (c) wi = c.i;
+      } else {
+        const along = Math.abs(fa.x - fb.x) < 1e-9 ? 'y' : Math.abs(fa.y - fb.y) < 1e-9 ? 'x' : null;
+        const s = along && snapAxis(h.point, along, srcs, null, t);
+        const onSeg = s && s.value >= Math.min(fa[along!], fb[along!]) - 1e-6 && s.value <= Math.max(fa[along!], fb[along!]) + 1e-6;
+        q = onSeg ? { ...h.point, [along!]: s.value } : { ...h.point };
+      }
     } else {
-      const a = outer[o.wall], b = outer[(o.wall + 1) % outer.length];
-      const along = Math.abs(a.x - b.x) < 1e-9 ? 'y' : Math.abs(a.y - b.y) < 1e-9 ? 'x' : null;
-      const s = along && snapAxis(o.point, along, srcs, null, t);
-      q = s ? { ...o.point, [along!]: s.value } : { ...o.point };
+      const o = projectOnWalls(outer, raw), di = projectOnWalls(inner, raw).distance;
+      if (!(o.distance <= tw || di <= tw || (pointInPolygon(raw, outer) && !pointInPolygon(raw, inner)))) continue;
+      wi = o.wall;
+      const fa = outer[o.wall], fb = outer[(o.wall + 1) % outer.length];
+      if (prev && lock && Math.abs(fa[lock] - prev[lock]) <= WALL_COINCIDE_TOL && Math.abs(fb[lock] - prev[lock]) <= WALL_COINCIDE_TOL) {
+        q = { ...raw, [lock]: prev[lock] }; // drawing along the face itself: stays on it, linked to that wall
+      } else if (prev && lock) {
+        const c = crossing(outer, lock, prev[lock], raw);
+        q = c && d2(c.q, raw) <= o.distance + di + tw ? c.q : null; // else a far side of the room, not this band
+        if (c) wi = c.i;
+      } else {
+        const a = outer[o.wall], b = outer[(o.wall + 1) % outer.length];
+        const along = Math.abs(a.x - b.x) < 1e-9 ? 'y' : Math.abs(a.y - b.y) < 1e-9 ? 'x' : null;
+        const s = along && snapAxis(o.point, along, srcs, null, t);
+        q = s ? { ...o.point, [along!]: s.value } : { ...o.point };
+      }
     }
     if (q && d2(q, raw) < wd) { wd = d2(q, raw); wall = q; link = { roomId: id, wall: wi }; }
   }
 
   let corner: Vec2 | null = null, cd = t, cLink: SnapHit['link'];
-  for (const r of rooms) for (const c of facePoints(r)) { const d = d2(c.p, raw); if (d <= cd) { cd = d; corner = c.p; cLink = { roomId: r.id, wall: c.wall }; } }
+  if (!innerFace) {
+    for (const r of rooms) for (const c of facePoints(r)) { const d = d2(c.p, raw); if (d <= cd) { cd = d; corner = c.p; cLink = { roomId: r.id, wall: c.wall }; } }
+  }
   // A wall-end point is an attach point too (shown as "Attached"); it counts double so a click near it lands on it.
   // A locked wall-band hit beats it (a point off the locked line would bend the wall).
   if (corner && !(lock && wall)) cands.push({ p: { ...corner }, kind: 'wall', guides: [], link: cLink, d: cd / 2 });
@@ -174,9 +207,13 @@ function followLine(raw: Vec2, follow: { roomId: string; wall: number }, rooms: 
   if (d2(q, raw) > tw) return null;
   let best: SnapHit | null = null, bd = tw;
   for (const o of rooms) {
-    if (o.id === follow.roomId || o.outer.length < 3) continue; // its own corner would be the outer corner: a step
+    if (o.outer.length < 3) continue;
     o.outer.forEach((c, w) => {
-      const e = o.outer[(w + 1) % o.outer.length], ex = e.x - c.x, ey = e.y - c.y, den = ux * ey - uy * ex;
+      if (o.id === follow.roomId && w === follow.wall) return;
+      const e = o.outer[(w + 1) % o.outer.length], ex = e.x - c.x, ey = e.y - c.y, el = Math.hypot(ex, ey);
+      // Same room's perpendicular wall: its outer corner would be a wall-thickness step past the inside corner.
+      if (o.id === follow.roomId && el > 1e-9 && Math.abs((ux * ex + uy * ey) / el) < 1e-3) return;
+      const den = ux * ey - uy * ex;
       if (Math.abs(den) < 1e-9) return; // parallel: no crossing
       const sl = ((c.x - a.x) * ey - (c.y - a.y) * ex) / den, se = ((c.x - a.x) * uy - (c.y - a.y) * ux) / den;
       if (se < -1e-9 || se > 1 + 1e-9) return;

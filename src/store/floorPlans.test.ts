@@ -3,7 +3,10 @@ import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { clear, del, get, set } from 'idb-keyval';
 import type { ItemDef, Project, Room } from '../types';
 
-vi.mock('../core/geometry', () => ({ rectRoomPoints: () => [], polygonCentroid: () => ({ x: 0, y: 0 }) }));
+vi.mock('../core/geometry', async () => {
+  const actual = await vi.importActual<typeof import('../core/geometry')>('../core/geometry');
+  return { ...actual, rectRoomPoints: () => [], polygonCentroid: () => ({ x: 0, y: 0 }) };
+});
 vi.mock('../models/presets', () => ({ PRESETS: [] }));
 
 import { emptyProject } from './store';

@@ -4,7 +4,7 @@ import { formatArea, formatLength } from '../core/units';
 import { polygonArea, sharedStretches } from '../core/geometry';
 import { useActiveRoom, useGetDef, useIssues, useLayout } from '../store/selectors';
 import { useStore } from '../store/store';
-import type { Category, DoorSwing, FloorMaterial, ItemDef, Opening, OpeningKind, PartRole, PlacedItem, Room, UnitSystem } from '../types';
+import type { Category, DoorStyle, DoorSwing, FloorMaterial, FreeWall, ItemDef, Opening, OpeningKind, PartRole, PlacedItem, Room, UnitSystem } from '../types';
 import { visibleRoles } from '../models/generate';
 import { ColorPicker } from './ColorPicker';
 import { THEME } from '../theme';
@@ -52,6 +52,9 @@ const PART_NAMES: Partial<Record<Category, Partial<Record<PartRole, string>>>> =
   rug: { body: 'Rug', frame: 'Border' },
   plant: { body: 'Pot', frame: 'Soil & stem', cushion: 'Leaves', accent: 'Highlights' },
   tv: { body: 'TV', frame: 'Stand', accent: 'Handles' },
+  kitchen: { body: 'Counter / body', cushion: 'Surface / doors', frame: 'Cabinet / trim', accent: 'Hardware' },
+  bathroom: { body: 'Porcelain', cushion: 'Basin', frame: 'Cabinet', accent: 'Hardware' },
+  laundry: { body: 'Cabinet', cushion: 'Door', frame: 'Trim', accent: 'Controls' },
   box: { body: 'Colour' },
 };
 const DEFAULT_PART_NAMES: Record<PartRole, string> = { body: 'Body', cushion: 'Cushions', frame: 'Frame', accent: 'Accents' };
@@ -123,6 +126,7 @@ function OpeningPanel({ opening: o, room, units }: { opening: Opening; room: Roo
   const cap = (v: number) => Math.max(MIN_OPENING, Math.min(v, len - (open ? 0 : WALL_MARGIN)));
   const widthRange: [number, number] = [cap(wMin), cap(wMax)];
   const swing: DoorSwing = o.swing ?? { hinge: 'start', side: 'in' };
+  const doorStyle: DoorStyle = o.doorStyle ?? 'single';
   return (
     <>
       <Head kind="Opening" icon={open ? <SquareSplitHorizontal size={13} /> : <DoorOpen size={13} />} title={KIND_NAME[o.kind]}
@@ -147,15 +151,30 @@ function OpeningPanel({ opening: o, room, units }: { opening: Opening; room: Roo
       )}
       </Section>
       {o.kind === 'door' && (
-        <Section title="Door swing">
-        <div className="app-actions">
-          <button className="btn" data-testid="door-hinge" title="Flip hinge side" onClick={() => update({ swing: { ...swing, hinge: swing.hinge === 'start' ? 'end' : 'start' } })}>
-            Hinge: {swing.hinge}
-          </button>
-          <button className="btn" data-testid="door-swing" title="Flip swing direction" onClick={() => update({ swing: { ...swing, side: swing.side === 'in' ? 'out' : 'in' } })}>
-            Swings {swing.side}
-          </button>
-        </div>
+        <Section title="Door">
+        <label className="field">Style
+          <select
+            data-testid="door-style"
+            value={doorStyle}
+            onChange={(e) => update({ doorStyle: e.target.value as DoorStyle })}
+          >
+            <option value="single">Single</option>
+            <option value="bifold">Bi-fold</option>
+            <option value="sliding">Sliding</option>
+          </select>
+        </label>
+        {doorStyle !== 'sliding' && (
+          <div className="app-actions">
+            {doorStyle === 'single' && (
+              <button className="btn" data-testid="door-hinge" title="Flip hinge side" onClick={() => update({ swing: { ...swing, hinge: swing.hinge === 'start' ? 'end' : 'start' } })}>
+                Hinge: {swing.hinge}
+              </button>
+            )}
+            <button className="btn" data-testid="door-swing" title="Flip swing direction" onClick={() => update({ swing: { ...swing, side: swing.side === 'in' ? 'out' : 'in' } })}>
+              {doorStyle === 'bifold' ? `Folds ${swing.side}` : `Swings ${swing.side}`}
+            </button>
+          </div>
+        )}
         </Section>
       )}
       <Section>
@@ -209,6 +228,32 @@ function WallPanel({ room, index, units }: { room: Room; index: number; units: U
   );
 }
 
+function FreeWallPanel({ wall: w, room, units }: { wall: FreeWall; room: Room; units: UnitSystem }) {
+  const dx = w.b.x - w.a.x, dy = w.b.y - w.a.y, len = Math.hypot(dx, dy);
+  const t = w.thickness ?? room.wallThickness;
+  const setLen = (next: number) => {
+    if (!(len > 1e-9)) return;
+    s().updateFreeWall(w.id, { b: { x: w.a.x + (dx / len) * next, y: w.a.y + (dy / len) * next } });
+  };
+  return (
+    <>
+      <Head kind="Interior wall" icon={<Spline size={13} />} title="Interior wall" sub={room.name} />
+      <Section title="Size">
+        <div className="app-row">
+          <LengthInput label="Length" value={len} units={units} range={[5, MAX_COORD]} testId="free-wall-length" onCommit={setLen} />
+          <LengthInput label="Thickness" value={t} units={units} range={[4, 60]} testId="free-wall-thickness" onCommit={(thickness) => s().updateFreeWall(w.id, { thickness })} />
+        </div>
+        <p className="app-muted">Drag the wall to move it, or drag either end handle to resize.</p>
+      </Section>
+      <Section>
+        <button className="btn danger" data-testid="free-wall-delete" onClick={() => { s().deleteFreeWall(w.id); s().select(null); }}>
+          <Trash size={15} /> Delete wall
+        </button>
+      </Section>
+    </>
+  );
+}
+
 function RoomPanel({ room, units }: { room: Room; units: UnitSystem }) {
   const issues = useIssues();
   const update = (patch: Parameters<ReturnType<typeof s>['updateRoom']>[1]) => s().updateRoom(room.id, patch);
@@ -224,7 +269,10 @@ function RoomPanel({ room, units }: { room: Room; units: UnitSystem }) {
       )}
       <Section title="Details">
       {!naming && <TextInput label="Name" value={room.name} testId="room-name" onCommit={(name) => update({ name })} />}
-      <LengthInput label="Ceiling height" value={room.ceilingHeight} units={units} testId="room-ceiling" onCommit={(ceilingHeight) => update({ ceilingHeight })} />
+      <div className="app-row">
+        <LengthInput label="Ceiling height" value={room.ceilingHeight} units={units} testId="room-ceiling" onCommit={(ceilingHeight) => update({ ceilingHeight })} />
+        <LengthInput label="Wall thickness" value={room.wallThickness} units={units} range={[5, 60]} testId="room-wall-thickness" onCommit={(wallThickness) => update({ wallThickness })} />
+      </div>
       <div className="app-row">
         <ColorPicker label="Wall colour" value={room.wallColor} testId="wall-color" onChange={(wallColor) => update({ wallColor })}
           isDefault={room.wallColor.toLowerCase() === THEME.wall3d} onReset={room.wallColor.toLowerCase() === THEME.wall3d ? undefined : () => update({ wallColor: THEME.wall3d })} />
@@ -267,8 +315,10 @@ export function Inspector() {
   else {
     const item = sel?.type === 'item' ? layout?.items.find((i) => i.id === sel.id) : undefined;
     const opening = sel?.type === 'opening' ? room.openings.find((o) => o.id === sel.id) : undefined;
+    const freeWall = sel?.type === 'free-wall' ? room.walls?.find((w) => w.id === sel.id) : undefined;
     if (item) body = <ItemPanel key={item.id} item={item} units={units} />;
     else if (opening) body = <OpeningPanel key={opening.id} opening={opening} room={room} units={units} />;
+    else if (freeWall) body = <FreeWallPanel key={freeWall.id} wall={freeWall} room={room} units={units} />;
     else if (sel?.type === 'corner' && room.points[sel.index]) {
       body = (
         <>

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { flushDistance, joinToNeighbours, resizeOpening, sharedChain, slideWall, snapSlide, wallJoin, wallNormal } from './wallEdit';
+import { flushDistance, joinToNeighbours, resizeOpening, sharedChain, slideWall, snapSlide, wallAlignedWithNeighbour, wallJoin, wallNormal } from './wallEdit';
+import { wallNearMisses } from '../core/geometry';
 import { wallOutline } from './view';
 import type { Room, Vec2 } from '../types';
 
@@ -116,9 +117,39 @@ describe('joinToNeighbours', () => {
     const a = r.points[i], b = r.points[(i + 1) % 4];
     for (const p of [a, b]) expect(p.x - p.y).toBeCloseTo(300 + 2 * d, 5); // on the line x - y = 300 + 12√2
   });
+  it('aligns a 45° chamfered bedroom doorway flush perpendicular to the diagonal with zero overlap warning', () => {
+    const hallPts = [{ x: 0, y: 0 }, { x: 300, y: 0 }, { x: 380, y: 80 }, { x: 380, y: 300 }, { x: 0, y: 300 }];
+    const hall = sr('hall', hallPts);
+    // Bedroom drawn ~7° off along the short 45° chamfer and shifted horizontally by wall thickness instead of perpendicularly (~3.5 cm overlap before join):
+    const bedDrawn = [{ x: 312, y: 0 }, { x: 600, y: 0 }, { x: 600, y: 300 }, { x: 392, y: 300 }, { x: 392, y: 84 }];
+    const res = joinToNeighbours(bedDrawn, [hall]);
+    expect(res.joined[4]).toBe(true); // 45° chamfer wall joined
+    expect(res.joined[3]).toBe(true); // vertical wall joined
+    const bed = sr('bed', res.points);
+    expect(wallNearMisses([hall, bed])).toEqual([]);
+  });
+  it('joins a larger room onto a smaller neighbour (e.g. a closet drawn first)', () => {
+    const closet = sr('c', box(0, 0, 80, 60)); // bottom outer face: y = 72
+    const r = joinToNeighbours([{ x: 0, y: 78 }, { x: 240, y: 78 }, { x: 240, y: 300 }, { x: 0, y: 300 }], [closet]);
+    expect(r.joined[0]).toBe(true);
+    expect(r.points[0].y).toBeCloseTo(72);
+    expect(r.points[1].y).toBeCloseTo(72);
+  });
   it('leaves walls alone when too far, not facing, or barely alongside', () => {
     expect(joinToNeighbours(box(460, 0, 700, 300), [n]).joined.every((j) => !j)).toBe(true); // 48 cm away
     expect(joinToNeighbours(box(20, 20, 380, 280), [n]).joined.every((j) => !j)).toBe(true); // drawn inside it: walls face the same way
     expect(joinToNeighbours(box(420, 280, 700, 600), [n]).joined.every((j) => !j)).toBe(true); // overlaps only 20 of 320 cm
+  });
+});
+
+describe('wallAlignedWithNeighbour', () => {
+  const sr = (id: string, pts: Vec2[]) => ({ id, inner: pts, outer: wallOutline(pts, 12) });
+  const a = sr('a', box(0, 0, 400, 300));
+  it('detects a wall continuing a neighbour inner wall line with the same facing', () => {
+    const b = box(412, 0, 700, 300);
+    expect(wallAlignedWithNeighbour(b, 0, [a])).toBe(true); // top wall y=0 continues a's top wall
+    expect(wallAlignedWithNeighbour(b, 2, [a])).toBe(true); // bottom wall y=300 continues a's bottom wall
+    expect(wallAlignedWithNeighbour(b, 1, [a])).toBe(false); // right wall x=700
+    expect(wallAlignedWithNeighbour(b, 3, [a])).toBe(false); // shared left wall faces opposite to a's right wall
   });
 });

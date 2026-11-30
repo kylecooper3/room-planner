@@ -79,8 +79,8 @@ async function photoFlow(page: Page, c: Case, offline: boolean, shot?: string) {
   await expect(row).toContainText(`${c.name} (edited)`);
   expect((await state(page)).project.library.find((d) => d.id === def.id)!.photoId).toBe(def.photoId);
 
-  page.once('dialog', (d) => d.accept());
   await row.getByTestId('my-item-delete').click();
+  await page.getByTestId('confirm-ok').click();
   await expect(row).toHaveCount(0);
   expect((await activeItems(page)).filter((i) => i.defId === def.id)).toHaveLength(0);
   expect(ortFromCdn, 'ONNX runtime must be served locally').toEqual([]);

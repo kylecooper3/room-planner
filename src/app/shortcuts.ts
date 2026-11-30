@@ -40,6 +40,7 @@ export function deleteSelection(s: AppState): boolean {
   if (sel.type === 'corner') return deleteCorner(s, sel.index);
   if (sel.type === 'wall') return false; // walls are edited (length, split), never deleted
   if (sel.type === 'item') s.deleteItem(sel.id);
+  else if (sel.type === 'free-wall') s.deleteFreeWall(sel.id);
   else s.deleteOpening(sel.id);
   s.select(null);
   return true;
@@ -90,13 +91,17 @@ export const SHORTCUTS: Shortcut[] = [
     run: (s) => {
       if (s.ui.dialog === 'help' || s.ui.dialog === 'room-setup') return s.setUI({ dialog: 'none' });
       if (s.ui.dialog !== 'none' && s.ui.dialog !== 'floorplan') return false; // other dialogs handle Esc themselves
-      if (s.ui.tool === 'draw-room') return false; // the plan editor's: drop the outline, or stop drawing
+      if (s.ui.tool === 'draw-room' || s.ui.tool === 'measure') return false; // handled by the plan editor
       if (s.ui.roomOpen && s.ui.dialog === 'none' && s.ui.tool === 'select' && !s.ui.selection) return s.leaveRoom();
       s.select(null);
       s.setUI({ tool: 'select' });
     },
   },
   { keys: 'V', label: 'Select tool', match: (e) => plain(e, 'v'), run: (s) => s.setUI({ tool: 'select' }) },
+  {
+    keys: 'M', label: 'Measure tool', match: (e) => plain(e, 'm'),
+    run: (s) => s.setUI({ tool: 'measure', ...(s.ui.view === '3d' || s.ui.view === 'compare' ? { view: 'plan' } : {}) }),
+  },
   { keys: 'G', label: 'Toggle grid', match: (e) => plain(e, 'g'), run: (s) => s.setUI({ showGrid: !s.ui.showGrid }) },
   { keys: 'S', label: 'Toggle snapping', match: (e) => plain(e, 's'), run: (s) => s.setUI({ snap: !s.ui.snap }) },
   { keys: 'C', label: 'Toggle clearances', match: (e) => plain(e, 'c'), run: (s) => s.setUI({ showClearances: !s.ui.showClearances }) },
@@ -120,7 +125,7 @@ export const MOUSE_GESTURES: [string, string][] = [
   ['Draw room: Backspace / Esc', 'Undo the last point / drop the outline (with none: stop drawing rooms)'],
   ['Click a wall', 'Select it: type its exact length, split it, or open it (no wall) in the inspector'],
   ['Drag a corner', 'Reshape the room (snaps like drawing; Alt or Shift: no snapping)'],
-  ['Floor plan: click a room (or its row)', 'Go into it to furnish it; the back button (‹) returns to the floor plan'],
+  ['Floor plan: click / double-click a room (or its row)', 'Click to highlight it; double-click or click Open to go inside and furnish it'],
   ['Inside a room', 'Other rooms are greyed; walls of this room stay editable. Back out to switch rooms'],
   ['3D overview: left-drag / right-drag or Shift + drag / wheel', 'Orbit / pan / zoom (Top view button looks straight down)'],
   ['3D overview: double-click the floor', 'Start walking there'],

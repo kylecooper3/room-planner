@@ -126,12 +126,18 @@ export const getOpeningGeometry: GetOpeningGeometry = (pts, o) => {
 
 export const doorSwingPolygon: DoorSwingPolygon = (pts, o) => {
   if (o.kind !== 'door') return null;
+  const style = o.doorStyle ?? 'single';
+  if (style === 'sliding') return null;
   const swing = o.swing ?? { hinge: 'start', side: 'in' };
   const g = getOpeningGeometry(pts, o);
+  const n = swing.side === 'in' ? g.normalIn : { x: -g.normalIn.x, y: -g.normalIn.y };
+  if (style === 'bifold') {
+    const depth = o.width * 0.35;
+    return [g.a, g.b, { x: g.b.x + n.x * depth, y: g.b.y + n.y * depth }, { x: g.a.x + n.x * depth, y: g.a.y + n.y * depth }];
+  }
   const [h, other] = swing.hinge === 'start' ? [g.a, g.b] : [g.b, g.a];
   const r = o.width;
   const u = { x: (other.x - h.x) / r, y: (other.y - h.y) / r };
-  const n = swing.side === 'in' ? g.normalIn : { x: -g.normalIn.x, y: -g.normalIn.y };
   const N = 12;
   const poly: Polygon = [h];
   for (let i = 0; i <= N; i++) {

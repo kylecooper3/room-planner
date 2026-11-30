@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { MouseEvent as RMouseEvent, PointerEvent as RPointerEvent, ReactNode } from 'react';
 import { isFlat } from '../types';
-import type { Guide, Issue, ItemDef, ModelPart, Opening, PlacedItem, Room, Vec2 } from '../types';
+import type { Guide, Issue, ItemDef, Opening, PlacedItem, Room, Vec2 } from '../types';
 import { THEME } from '../theme';
-import { generateModel, withItemColors } from '../models/generate';
+import { withItemColors } from '../models/generate';
 import { useStore } from '../store/store';
 import { selectActiveRoom, useActiveRoom, useGetDef, useIssues, useLayout } from '../store/selectors';
 import {
@@ -20,6 +20,7 @@ import { MAX_WALL_CM, SNAP_PX, snapPoint, WALL_SNAP_PX } from './drawSnap';
 import type { SnapHit } from './drawSnap';
 import { useDrawRoom } from './drawRoom';
 import { FONT, GUIDE, Label, SnapMarker, pts } from './planShapes';
+import { mix, OpeningSymbol, symbolParts } from './planSymbols';
 import { insertCorner, openingsClash, resizeOpening, sharedChain, slideWall, snapSlide, wallJoin, wallNormal } from './wallEdit';
 import {
   bodyColor, boundsOf, clampOffset, dist, fitView, gridStep, openingDefaults, rotationFromPointer, screenToPlan,
@@ -47,26 +48,6 @@ const CLICK_SLOP = 4;
 /** Near-white floor fills with only a hint of the finish. */
 const FLOOR_FILL: Record<Room['floor'], string> = { wood: '#fbf8f3', carpet: '#f9f8f6', tile: THEME.planFloor };
 
-const hex = (c: string) => { const n = parseInt(c.slice(1, 7), 16); return Number.isFinite(n) ? [n >> 16, (n >> 8) & 255, n & 255] : [180, 180, 180]; };
-/** a + (b - a) * t for '#rrggbb' colours. */
-const mix = (a: string, b: string, t: number) => {
-  const x = hex(a), y = hex(b);
-  return `#${x.map((v, i) => Math.round(v + (y[i] - v) * t).toString(16).padStart(2, '0')).join('')}`;
-};
-/** Top-down plan symbol of an item: its generated 3D parts, drawn low to high. Cached per (immutable) def. */
-const symbolCache = new WeakMap<ItemDef, ModelPart[]>();
-const symbolParts = (def: ItemDef): ModelPart[] => {
-  let parts = symbolCache.get(def);
-  if (!parts) {
-    const { w, d } = def.size, min = Math.min(w, d) * 0.04;
-    parts = def.model.kind !== 'parametric' ? [] : generateModel(def.model, def.size)
-      .filter((p) => p.size[0] > min && p.size[2] > min && !(Math.abs(p.size[0] - w) < 0.5 && Math.abs(p.size[2] - d) < 0.5 && p.shape === 'box'))
-      .sort((a, b) => a.position[1] + a.size[1] / 2 - (b.position[1] + b.size[1] / 2));
-    symbolCache.set(def, parts);
-  }
-  return parts;
-};
-
 type Gesture =
   /** enter: plan level, the room clicked; highlighted on release unless the press became a pan (double-click opens it). */
   | { kind: 'pan'; sx: number; sy: number; view: View; enter?: string }
@@ -77,88 +58,19 @@ type Gesture =
   /** A selected opening's end handle: that end follows the pointer along the wall, the other stays. */
   | { kind: 'opening-end'; id: string; end: 'a' | 'b'; batched: boolean }
   | { kind: 'corner'; index: number; batched: boolean }
+  | { kind: 'free-wall'; id: string; from: Vec2; a: Vec2; b: Vec2; batched: boolean }
+  | { kind: 'free-wall-end'; id: string; end: 'a' | 'b'; batched: boolean }
   /** Slides wall `index` along its normal; `points`/`from`: the room and pointer at the press. */
   | { kind: 'wall'; index: number; sx: number; sy: number; from: Vec2; points: Vec2[]; batched: boolean;
       /** Every wall joined to this one through shared walls (sharedChain, at the press), per room: they slide with it. */
       partners: { id: string; points: Vec2[]; walls: { wall: number; sign: number }[] }[] };
 
 const add = (a: Vec2, b: Vec2, s = 1): Vec2 => ({ x: a.x + b.x * s, y: a.y + b.y * s });
-
-function OpeningSymbol({ o, room, k, selected, floor }: { o: Opening; room: Room; k: number; selected: boolean; floor: string }) {
-  const g = getOpeningGeometry(room.points, o);
-  const t = room.wallThickness;
-  const out = { x: -g.normalIn.x, y: -g.normalIn.y };
-  const stroke = selected ? ACCENT : WALL;
-  const sw = (selected ? 2 : 1) / k;
-  const gap = [g.a, g.b, add(g.b, out, t), add(g.a, out, t)];
-  let body: ReactNode;
-  if (o.kind === 'open') {
-    // No wall at all: the floor runs through, with thin end ticks and a dashed line where the wall face would be.
-    const ta = add(g.a, out, t), tb = add(g.b, out, t);
-    const lw = (selected ? 2 : 1.25) / k;
-    body = (
-      <g data-open-gap="">
-        <polygon points={pts(gap)} fill={floor} stroke="none" />
-        <line x1={g.a.x} y1={g.a.y} x2={ta.x} y2={ta.y} stroke={stroke} strokeWidth={lw} />
-        <line x1={g.b.x} y1={g.b.y} x2={tb.x} y2={tb.y} stroke={stroke} strokeWidth={lw} />
-        <line x1={g.a.x} y1={g.a.y} x2={g.b.x} y2={g.b.y} stroke={stroke} strokeOpacity={selected ? 1 : 0.45} strokeWidth={lw} strokeDasharray={`${4 / k} ${4 / k}`} />
-      </g>
-    );
-  } else if (o.kind === 'door') {
-    const swing = o.swing ?? { hinge: 'start', side: 'in' };
-    const hinge = swing.hinge === 'start' ? g.a : g.b;
-    const other = swing.hinge === 'start' ? g.b : g.a;
-    const leafEnd = add(hinge, swing.side === 'in' ? g.normalIn : out, o.width);
-    const cross = (leafEnd.x - hinge.x) * (other.y - hinge.y) - (leafEnd.y - hinge.y) * (other.x - hinge.x);
-    body = (
-      <>
-        <polygon points={pts(gap)} fill={floor} stroke="none" />
-        <line x1={hinge.x} y1={hinge.y} x2={leafEnd.x} y2={leafEnd.y} stroke={stroke} strokeWidth={sw * 2.2} strokeLinecap="butt" />
-        <path d={`M ${leafEnd.x} ${leafEnd.y} A ${o.width} ${o.width} 0 0 ${cross > 0 ? 1 : 0} ${other.x} ${other.y}`}
-          fill="none" stroke={stroke} strokeWidth={sw * 0.75} />
-      </>
-    );
-  } else if (o.kind === 'window') {
-    const l1a = add(g.a, out, t / 3), l1b = add(g.b, out, t / 3), l2a = add(g.a, out, (2 * t) / 3), l2b = add(g.b, out, (2 * t) / 3);
-    body = (
-      <>
-        <polygon points={pts(gap)} fill="#ffffff" stroke={stroke} strokeWidth={sw} />
-        <line x1={l1a.x} y1={l1a.y} x2={l1b.x} y2={l1b.y} stroke={stroke} strokeWidth={sw * 0.75} />
-        <line x1={l2a.x} y1={l2a.y} x2={l2b.x} y2={l2b.y} stroke={stroke} strokeWidth={sw * 0.75} />
-      </>
-    );
-  } else if (o.kind === 'outlet') {
-    const c = add(g.center, g.normalIn, 4);
-    body = (
-      <g transform={`rotate(${g.angle} ${c.x} ${c.y})`}>
-        <rect x={c.x - o.width / 2} y={c.y - 4} width={o.width} height={8} rx={2} fill="#ffffff" stroke={stroke} strokeWidth={sw} />
-        <line x1={c.x - 1.5} y1={c.y - 2} x2={c.x - 1.5} y2={c.y + 2} stroke={stroke} strokeWidth={sw} />
-        <line x1={c.x + 1.5} y1={c.y - 2} x2={c.x + 1.5} y2={c.y + 2} stroke={stroke} strokeWidth={sw} />
-      </g>
-    );
-  } else {
-    const depth = 10;
-    const fins = [];
-    for (let s = 10; s < o.width - 5; s += 10) {
-      const p = add(g.a, { x: (g.b.x - g.a.x) / o.width, y: (g.b.y - g.a.y) / o.width }, s);
-      const q = add(p, g.normalIn, depth);
-      fins.push(<line key={s} x1={p.x} y1={p.y} x2={q.x} y2={q.y} stroke={stroke} strokeWidth={sw / 2} />);
-    }
-    body = (
-      <>
-        <polygon points={pts([g.a, g.b, add(g.b, g.normalIn, depth), add(g.a, g.normalIn, depth)])} fill="#f1f1ef" stroke={stroke} strokeWidth={sw} />
-        {fins}
-      </>
-    );
-  }
-  return (
-    <>
-      {body}
-      {/* invisible fat hit target along the opening */}
-      <line x1={g.a.x} y1={g.a.y} x2={g.b.x} y2={g.b.y} stroke="transparent" strokeWidth={Math.max(t, 14 / k)} />
-    </>
-  );
-}
+/** Four corners of a freestanding wall of thickness `t` centred on `a → b`. */
+const freeWallPoly = (a: Vec2, b: Vec2, t: number): Vec2[] => {
+  const l = dist(a, b) || 1, nx = (-(b.y - a.y) / l) * (t / 2), ny = ((b.x - a.x) / l) * (t / 2);
+  return [{ x: a.x + nx, y: a.y + ny }, { x: b.x + nx, y: b.y + ny }, { x: b.x - nx, y: b.y - ny }, { x: a.x - nx, y: a.y - ny }];
+};
 
 /** 2D plan editor. Fills its parent. Root <svg> has data-testid="plan-svg". */
 export function PlanEditor({ layoutId, readOnly = false }: PlanEditorProps) {
@@ -191,8 +103,23 @@ export function PlanEditor({ layoutId, readOnly = false }: PlanEditorProps) {
   const [cursor, setCursor] = useState<{ p: Vec2; free: boolean } | null>(null);
   const [hoverItem, setHoverItem] = useState<string | null>(null);
   const [cornerSnap, setCornerSnap] = useState<SnapHit | null>(null);
+  const [freeWallStart, setFreeWallStart] = useState<Vec2 | null>(null);
+  const [measure, setMeasure] = useState<{ a: Vec2; b?: Vec2 } | null>(null);
   const inkSnap = useInkSnap(!readOnly);
   const k = view.k;
+  useEffect(() => { if (tool !== 'draw-wall') setFreeWallStart(null); }, [tool]);
+  useEffect(() => { if (tool !== 'measure') setMeasure(null); }, [tool]);
+  useEffect(() => {
+    if (tool !== 'measure' || readOnly) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || (e.target instanceof HTMLElement && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName))) return;
+      e.preventDefault();
+      if (measure) setMeasure(null);
+      else useStore.getState().setUI({ tool: 'select' });
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [tool, readOnly, measure]);
 
   // ── viewport size, view context ──
   useLayoutEffect(() => {
@@ -310,6 +237,30 @@ export function PlanEditor({ layoutId, readOnly = false }: PlanEditorProps) {
     if (tool === 'calibrate') return;
     // A click adds the corner on release; a press that moves becomes a pan, so panning mid-draw never adds a stray corner.
     if (tool === 'draw-room') { gesture.current = { kind: 'draw', sx: e.clientX, sy: e.clientY, view: viewRef.current, raw: p, free: noSnap(e) }; return; }
+    if (tool === 'draw-wall') {
+      const sp = snapPoint({ raw: p, prev: freeWallStart, align: [...(room?.points ?? []), ...(freeWallStart ? [freeWallStart] : [])], rooms: rooms.map(snapRoom), ink: inkSnap, pxPerCm: k, free: noSnap(e), innerFace: true }).p;
+      if (!freeWallStart) setFreeWallStart(sp);
+      else if (dist(freeWallStart, sp) >= 5) {
+        const mid = { x: (freeWallStart.x + sp.x) / 2, y: (freeWallStart.y + sp.y) / 2 };
+        const target = (ui.roomOpen ? room : rooms.find((r) => r.points.length >= 3 && pointInPolygon(mid, r.points)) ?? room);
+        if (target) {
+          st.beginBatch();
+          st.setActiveRoom(target.id);
+          const id = st.addFreeWall({ a: freeWallStart, b: sp });
+          st.endBatch();
+          st.select({ type: 'free-wall', id });
+        }
+        setFreeWallStart(null);
+      }
+      return;
+    }
+    if (tool === 'measure') {
+      const prev = measure && !measure.b ? measure.a : null;
+      const sp = snapPoint({ raw: p, prev, align: [...(room?.points ?? []), ...(prev ? [prev] : [])], rooms: rooms.map(snapRoom), ink: inkSnap, pxPerCm: k, free: noSnap(e), innerFace: true }).p;
+      if (!measure || measure.b) setMeasure({ a: sp });
+      else if (dist(measure.a, sp) >= 0.5) setMeasure({ a: measure.a, b: sp });
+      return;
+    }
     if (tool === 'place-opening') {
       const hit = openingAt(p);
       if (hit) {
@@ -326,6 +277,8 @@ export function PlanEditor({ layoutId, readOnly = false }: PlanEditorProps) {
     const rot = el.closest('[data-testid="rotate-handle"]');
     const corner = el.closest('[data-testid="plan-corner"]');
     const openingEnd = el.closest('[data-testid="opening-handle"]');
+    const freeWallEnd = el.closest('[data-testid="free-wall-handle"]');
+    const freeWall = el.closest('[data-free-wall-id]');
     const opening = el.closest('[data-opening-id]');
     const item = el.closest('[data-item-id]');
     const wall = el.closest('[data-testid="plan-wall"]');
@@ -342,6 +295,13 @@ export function PlanEditor({ layoutId, readOnly = false }: PlanEditorProps) {
       gesture.current = { kind: 'corner', index, batched: false };
     } else if (openingEnd) {
       gesture.current = { kind: 'opening-end', id: openingEnd.getAttribute('data-opening')!, end: openingEnd.getAttribute('data-end') as 'a' | 'b', batched: false };
+    } else if (freeWallEnd) {
+      gesture.current = { kind: 'free-wall-end', id: freeWallEnd.getAttribute('data-free-wall')!, end: freeWallEnd.getAttribute('data-end') as 'a' | 'b', batched: false };
+    } else if (freeWall) {
+      const id = freeWall.getAttribute('data-free-wall-id')!;
+      const fw = room?.walls?.find((w) => w.id === id);
+      st.select({ type: 'free-wall', id });
+      if (fw) gesture.current = { kind: 'free-wall', id, from: p, a: fw.a, b: fw.b, batched: false };
     } else if (opening) {
       const id = opening.getAttribute('data-opening-id')!;
       st.select({ type: 'opening', id });
@@ -374,7 +334,7 @@ export function PlanEditor({ layoutId, readOnly = false }: PlanEditorProps) {
 
   const onPointerMove = (e: RPointerEvent<SVGSVGElement>) => {
     const p = toPlan(e);
-    if (tool === 'draw-room' || tool === 'place-opening') setCursor({ p, free: noSnap(e) });
+    if (tool === 'draw-room' || tool === 'draw-wall' || tool === 'measure' || tool === 'place-opening') setCursor({ p, free: noSnap(e) });
     let g = gesture.current;
     if (!g) return;
     if (g.kind === 'draw') {
@@ -434,6 +394,20 @@ export function PlanEditor({ layoutId, readOnly = false }: PlanEditorProps) {
       setCornerSnap(hit.kind ? hit : null);
       startBatch(g);
       st.updateRoom(room.id, { points: room.points.map((q, i) => (i === g.index ? np : q)) });
+    } else if (g.kind === 'free-wall') {
+      startBatch(g);
+      const dx = p.x - g.from.x, dy = p.y - g.from.y;
+      st.updateFreeWall(g.id, { a: { x: g.a.x + dx, y: g.a.y + dy }, b: { x: g.b.x + dx, y: g.b.y + dy } });
+    } else if (g.kind === 'free-wall-end') {
+      const fw = room.walls?.find((w) => w.id === g.id);
+      if (!fw) return;
+      const fixed = g.end === 'a' ? fw.b : fw.a;
+      const hit = snapPoint({ raw: p, prev: fixed, align: [...room.points, fixed], rooms: rooms.map(snapRoom), ink: inkSnap, pxPerCm: k, free: noSnap(e), innerFace: true });
+      const np = hit.p;
+      setCornerSnap(hit.kind ? hit : null);
+      if (dist(fixed, np) < 5) return;
+      startBatch(g);
+      st.updateFreeWall(g.id, g.end === 'a' ? { a: np } : { b: np });
     } else if (g.kind === 'wall') {
       if (!g.batched && Math.hypot(e.clientX - g.sx, e.clientY - g.sy) <= CLICK_SLOP) return; // still a click: selects the wall
       const nrm = wallNormal(g.points, g.index);
@@ -720,10 +694,78 @@ export function PlanEditor({ layoutId, readOnly = false }: PlanEditorProps) {
             <g data-chrome=""><UnderlayLayer /></g>
             {others.length > 0 && (
               <g data-chrome="" data-testid="plan-other-walls" opacity={ui.roomOpen ? 0.25 : contrast ? 1 : 0.45} pointerEvents="none">
-                {others.map((r) => <g key={r.id}>{renderWalls(r, false)}</g>)}
+                {others.map((r) => (
+                  <g key={r.id}>
+                    {renderWalls(r, false)}
+                    {(r.walls ?? []).map((fw) => (
+                      <polygon key={fw.id} points={pts(freeWallPoly(fw.a, fw.b, fw.thickness ?? r.wallThickness))} fill={contrast && !ui.roomOpen ? ACCENT : WALL} stroke="none" />
+                    ))}
+                  </g>
+                ))}
               </g>
             )}
             {room && renderWalls(room, true)}
+            {room?.walls?.map((fw) => {
+              const selected = sel?.type === 'free-wall' && sel.id === fw.id;
+              const poly = freeWallPoly(fw.a, fw.b, fw.thickness ?? room.wallThickness);
+              const c = contrast ? ACCENT : WALL;
+              return (
+                <g key={fw.id} data-testid="plan-free-wall" data-free-wall-id={fw.id} style={editable ? { cursor: 'move' } : undefined}>
+                  <polygon points={pts(poly)} fill={c} stroke={c} strokeWidth={0.5 / k} strokeLinejoin="round" />
+                  {selected && (
+                    <g data-chrome="" fill="none" strokeLinejoin="round" pointerEvents="none">
+                      <polygon points={pts(poly)} stroke={THEME.surface} strokeWidth={5 / k} />
+                      <polygon points={pts(poly)} stroke={ACCENT} strokeWidth={2.5 / k} />
+                    </g>
+                  )}
+                  {editable && selected && ([['a', fw.a], ['b', fw.b]] as const).map(([end, q]) => (
+                    <circle key={end} data-testid="free-wall-handle" data-free-wall={fw.id} data-end={end} cx={q.x} cy={q.y} r={6 / k} fill="#ffffff"
+                      stroke={ACCENT} strokeWidth={2 / k} style={{ cursor: 'grab' }}><title>Drag to resize</title></circle>
+                  ))}
+                </g>
+              );
+            })}
+            {tool === 'draw-wall' && cursor && (() => {
+              const sp = snapPoint({ raw: cursor.p, prev: freeWallStart, align: [...(room?.points ?? []), ...(freeWallStart ? [freeWallStart] : [])], rooms: rooms.map(snapRoom), ink: inkSnap, pxPerCm: k, free: cursor.free, innerFace: true });
+              const t = room?.wallThickness ?? rooms[0]?.wallThickness ?? 12;
+              return (
+                <g data-chrome="" pointerEvents="none">
+                  {freeWallStart && dist(freeWallStart, sp.p) >= 2 && <>
+                    <polygon points={pts(freeWallPoly(freeWallStart, sp.p, t))} fill={ACCENT} fillOpacity={0.45} stroke={ACCENT} strokeWidth={1.5 / k} />
+                    <Label at={{ x: (freeWallStart.x + sp.p.x) / 2, y: (freeWallStart.y + sp.p.y) / 2 - 14 / k }} k={k} fill={ACCENT} weight={600} bg="#ffffff">
+                      {formatLength(dist(freeWallStart, sp.p), units)}
+                    </Label>
+                  </>}
+                  <SnapMarker hit={sp} k={k} />
+                  <circle cx={sp.p.x} cy={sp.p.y} r={4 / k} fill={ACCENT} />
+                </g>
+              );
+            })()}
+            {tool === 'measure' && (cursor || measure) && (() => {
+              const prev = measure && !measure.b ? measure.a : null;
+              const sp = cursor ? snapPoint({ raw: cursor.p, prev, align: [...(room?.points ?? []), ...(prev ? [prev] : [])], rooms: rooms.map(snapRoom), ink: inkSnap, pxPerCm: k, free: cursor.free, innerFace: true }) : null;
+              const a = measure?.a ?? null;
+              const b = measure?.b ?? sp?.p ?? null;
+              const d = a && b ? dist(a, b) : 0;
+              const deg = a && b && d > 1e-6 ? Math.round((Math.atan2(b.y - a.y, b.x - a.x) * 180) / Math.PI) : 0;
+              const normAngle = ((deg % 180) + 180) % 180;
+              return (
+                <g data-chrome="" data-testid="plan-measure" pointerEvents="none">
+                  {a && b && d >= 0.5 && (
+                    <>
+                      <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke={ACCENT} strokeWidth={1.75 / k} strokeDasharray={`${6 / k} ${4 / k}`} />
+                      <circle cx={a.x} cy={a.y} r={4 / k} fill="#ffffff" stroke={ACCENT} strokeWidth={2 / k} />
+                      <circle cx={b.x} cy={b.y} r={4 / k} fill={ACCENT} />
+                      <Label at={{ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 - 14 / k }} k={k} fill={ACCENT} weight={600} bg="#ffffff">
+                        {`${formatLength(d, units)} · ${normAngle}°`}
+                      </Label>
+                    </>
+                  )}
+                  {a && !b && <circle cx={a.x} cy={a.y} r={4 / k} fill="#ffffff" stroke={ACCENT} strokeWidth={2 / k} />}
+                  {sp && !measure?.b && <><SnapMarker hit={sp} k={k} /><circle cx={sp.p.x} cy={sp.p.y} r={3.5 / k} fill={ACCENT} /></>}
+                </g>
+              );
+            })()}
             {nearMisses.map((m, i) => (
               <polygon key={i} data-chrome="" data-testid="plan-wall-gap" data-kind={m.kind} data-index={i} points={pts([m.from.a, m.from.b, m.to.b, m.to.a])}
                 fill={THEME.warning} fillOpacity={0.45} stroke={THEME.warning} strokeWidth={2 / k} strokeLinejoin="round"

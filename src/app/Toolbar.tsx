@@ -9,7 +9,7 @@ import { exportProject, PROJECT_FILE_EXTENSION } from '../store/projectFile';
 import { useActiveRoom } from '../store/selectors';
 import { useStore } from '../store/store';
 import type { ViewMode } from '../types';
-import { exportView3dPng } from '../view3d/exportPng';
+import { exportView3dPng, waitForView3d } from '../view3d/exportPng';
 import { attempt, Note, say } from './feedback';
 import { RenameInput } from './inputs';
 import { Menu, MenuItem } from './Menu';
@@ -20,7 +20,14 @@ const VIEWS: [ViewMode, string, typeof Box, string][] = [
 ];
 
 const s = () => useStore.getState();
-const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const nextFrame = () => new Promise<void>((r) => requestAnimationFrame(() => r()));
+const waitForPlanSvg = async (timeoutMs = 3000) => {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (document.querySelector('svg[data-testid="plan-svg"]:not([data-readonly="true"])')) return;
+    await nextFrame();
+  }
+};
 export const fileName = (name: string, ext: string) => `${(name.trim() || 'room-plan').replace(/[\\/:*?"<>|]+/g, '-')}${ext}`;
 export const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
 export const MOD = isMac ? '⌘' : 'Ctrl';
@@ -112,7 +119,8 @@ export function Toolbar() {
     const mounted: ViewMode[] = kind === '2d' ? ['plan', 'split'] : ['3d', 'split'];
     if (!mounted.includes(s().ui.view)) {
       s().setUI({ view: kind === '2d' ? 'plan' : '3d' });
-      await wait(kind === '2d' ? 300 : 1200); // let the view (and lazy three.js chunk) mount and draw a frame
+      if (kind === '2d') await waitForPlanSvg(); else await waitForView3d();
+      await nextFrame();
     }
     const blob = await (kind === '2d' ? exportPlanPng() : exportView3dPng());
     download(blob, fileName(name, kind === '2d' ? '-plan.png' : '-3d.png'));

@@ -77,6 +77,19 @@ describe('door swing', () => {
     near(o[o.length - 1], { x: 60, y: -80 });
     expect(doorSwingPolygon(rect, door({ kind: 'window' }))).toBeNull();
   });
+  test('bifold and sliding door styles', () => {
+    expect(doorSwingPolygon(rect, door({ doorStyle: 'sliding' }))).toBeNull();
+    const biIn = doorSwingPolygon(rect, door({ width: 100, doorStyle: 'bifold', swing: { hinge: 'start', side: 'in' } }))!;
+    expect(biIn).toHaveLength(4);
+    near(biIn[0], { x: 50, y: 0 });
+    near(biIn[1], { x: 150, y: 0 });
+    near(biIn[2], { x: 150, y: 35 });
+    near(biIn[3], { x: 50, y: 35 });
+    expect(polygonInsideRoom(biIn, rect)).toBe(true);
+    const biOut = doorSwingPolygon(rect, door({ width: 100, doorStyle: 'bifold', swing: { hinge: 'start', side: 'out' } }))!;
+    near(biOut[2], { x: 150, y: -35 });
+    near(biOut[3], { x: 50, y: -35 });
+  });
 });
 
 describe('intersection tests', () => {

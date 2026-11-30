@@ -74,6 +74,7 @@ const validSelection = (p: Project, sel: Selection | null): Selection | null => 
   if (!room) return null;
   if (sel.type === 'item') return activeLayout(room)?.items.some((i) => i.id === sel.id) ? sel : null;
   if (sel.type === 'opening') return room.openings.some((o) => o.id === sel.id) ? sel : null;
+  if (sel.type === 'free-wall') return room.walls?.some((w) => w.id === sel.id) ? sel : null;
   return sel.index < room.points.length ? sel : null;
 };
 
@@ -141,7 +142,7 @@ export const useStore = create<AppState>((set, get) => {
         ...p,
         activeRoomId: id,
         rooms: [...p.rooms, {
-          id, name: name ?? `Room ${p.rooms.length + 1}`, points, ceilingHeight, wallThickness, openings: [],
+          id, name: uniqueName(name ?? `Room ${p.rooms.length + 1}`, p.rooms, id), points, ceilingHeight, wallThickness, openings: [],
           wallColor: '#f2f0ec', floor: 'wood', layouts: [{ id: layoutId, name: 'Layout 1', items: [] }], activeLayoutId: layoutId,
         }],
       }), { selection: null });
@@ -179,6 +180,16 @@ export const useStore = create<AppState>((set, get) => {
       ({ ...r, openings: r.openings.map((o) => (o.id === id ? { ...o, ...patch } : o)) }))),
     deleteOpening: (id) => commit((p) => mapActiveRoom(p, (r) =>
       (r.openings.some((o) => o.id === id) ? { ...r, openings: r.openings.filter((o) => o.id !== id) } : r))),
+    addFreeWall: (w) => {
+      if (!activeRoom(get().project)) return '';
+      const id = uid();
+      commit((p) => mapActiveRoom(p, (r) => ({ ...r, walls: [...(r.walls ?? []), { ...w, id }] })));
+      return id;
+    },
+    updateFreeWall: (id, patch) => commit((p) => mapActiveRoom(p, (r) =>
+      (r.walls?.some((w) => w.id === id) ? { ...r, walls: r.walls.map((w) => (w.id === id ? { ...w, ...patch } : w)) } : r))),
+    deleteFreeWall: (id) => commit((p) => mapActiveRoom(p, (r) =>
+      (r.walls?.some((w) => w.id === id) ? { ...r, walls: r.walls.filter((w) => w.id !== id) } : r))),
 
     addLayout: (name) => {
       if (!activeRoom(get().project)) return '';

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  boundsOf, clampOffset, fitView, gridStep, openingDefaults, rotationFromPointer, screenToPlan, snapCorner, wallOutline, zoomAbout,
+  boundsOf, clampOffset, fitView, gridStep, openingDefaults, rotationFromPointer, screenToPlan, wallOutline, zoomAbout,
 } from './view';
 
 describe('view transform', () => {
@@ -65,10 +65,6 @@ describe('rotationFromPointer', () => {
 });
 
 describe('misc helpers', () => {
-  it('snapCorner aligns to neighbours within threshold', () => {
-    expect(snapCorner({ x: 103, y: 50 }, [{ x: 100, y: 0 }, { x: 0, y: 52 }], 5)).toEqual({ x: 100, y: 52 });
-    expect(snapCorner({ x: 110, y: 50 }, [{ x: 100, y: 0 }], 5)).toEqual({ x: 110, y: 50 });
-  });
   it('clampOffset keeps an opening on its wall', () => {
     expect(clampOffset(10, 80, 300)).toBe(40);
     expect(clampOffset(290, 80, 300)).toBe(260);

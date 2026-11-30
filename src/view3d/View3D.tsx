@@ -8,6 +8,7 @@ import { ItemModelView } from '../models/ItemModelView';
 import { withItemColors } from '../models/generate';
 import { clearancePolygon, clipToConvex, doorSwingPolygon } from '../core/geometry';
 import { RoomShell, floorShape } from './RoomShell';
+import { Environment, type HouseBox } from './Environment';
 import { OrbitRig, WalkRig, type Bounds, type LockState } from './cameras';
 import { itemRotationY, planToWorld, walkStart } from './sceneMath';
 import { houseColliders, housePassages, sharedWallCuts } from './walk';
@@ -15,7 +16,7 @@ import { registerView3d } from './exportPng';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { THEME } from '../theme';
 import './v3-view3d.css';
-import { ArrowDownToLine, Footprints, Map as MapIcon } from 'lucide-react';
+import { ArrowDownToLine, Footprints, Lightbulb, Map as MapIcon, Sun, Sunset } from 'lucide-react';
 
 export interface View3DProps {
   /** Layout of the active room to show; defaults to the active layout. */
@@ -24,7 +25,61 @@ export interface View3DProps {
   readOnly?: boolean;
 }
 
-const BG = THEME.sceneBg;
+export type LightingPreset = 'daylight' | 'evening' | 'studio';
+
+export interface LightingConfig {
+  label: string;
+  title: string;
+  bg: string;
+  ground: string;
+  envIntensity: number;
+  hemiSky: string;
+  hemiGround: string;
+  hemiIntensity: number;
+  dirColor: string;
+  dirIntensity: number;
+}
+
+export const LIGHTING_PRESETS: Record<LightingPreset, LightingConfig> = {
+  daylight: {
+    label: 'Daylight',
+    title: 'Natural daylight',
+    bg: THEME.sceneBg,
+    ground: THEME.sceneGround,
+    envIntensity: 0.55,
+    hemiSky: '#ffffff',
+    hemiGround: '#cfc8bd',
+    hemiIntensity: 0.55,
+    dirColor: '#fff3e2',
+    dirIntensity: 2.2,
+  },
+  evening: {
+    label: 'Warm Evening',
+    title: 'Warm evening ambience',
+    bg: '#282b34',
+    ground: '#32353f',
+    envIntensity: 0.3,
+    hemiSky: '#b8c7e0',
+    hemiGround: '#6e5642',
+    hemiIntensity: 0.4,
+    dirColor: '#ffbe7b',
+    dirIntensity: 1.65,
+  },
+  studio: {
+    label: 'Studio',
+    title: 'Bright neutral studio',
+    bg: '#f4f5f7',
+    ground: '#eaecef',
+    envIntensity: 0.75,
+    hemiSky: '#ffffff',
+    hemiGround: '#dcdfe6',
+    hemiIntensity: 0.75,
+    dirColor: '#f8fbff',
+    dirIntensity: 1.85,
+  },
+};
+
+const LIGHTING_ORDER: readonly LightingPreset[] = ['daylight', 'evening', 'studio'];
 const CLICK_SLOP = 4; // px: a pointer that moved more than this was a drag, not a click
 const NO_ROOMS: Room[] = [];
 
@@ -40,6 +95,7 @@ export function View3D({ layoutId, readOnly = false }: View3DProps) {
   const walkMode = useStore((s) => s.ui.walkMode) && !compare && rooms.length > 0;
   const [lock, setLock] = useState<LockState>('free');
   const [top, setTop] = useState(false);
+  const [lighting, setLighting] = useState<LightingPreset>('daylight');
   const rootRef = useRef<HTMLDivElement>(null);
   useEffect(() => { if (!walkMode) setLock('free'); }, [walkMode]);
   if (rooms.length === 0) {
@@ -60,7 +116,7 @@ export function View3D({ layoutId, readOnly = false }: View3DProps) {
         onContextMenu={(e) => e.preventDefault()}
         onPointerMissed={(e) => { if (!readOnly && !walkMode && e.button === 0) useStore.getState().select(null); }}
       >
-        <Scene rooms={rooms} activeRoom={room ?? rooms[0]} layoutId={layoutId} readOnly={readOnly} walkMode={walkMode} top={top}
+        <Scene rooms={rooms} activeRoom={room ?? rooms[0]} layoutId={layoutId} readOnly={readOnly} walkMode={walkMode} top={top} lighting={lighting}
           onLock={setLock} overlay={rootRef} setCursor={(c) => { if (rootRef.current) rootRef.current.style.cursor = c; }} />
       </Canvas>
       {!compare && (
@@ -77,6 +133,26 @@ export function View3D({ layoutId, readOnly = false }: View3DProps) {
                 onClick={(e) => { e.currentTarget.blur(); setTop((t) => !t); }}><ArrowDownToLine size={16} aria-hidden /> Top view</button>
             </>
           )}
+          <span className="app-float-sep" aria-hidden />
+          <div className="v3-lighting" role="group" aria-label="Lighting">
+            {LIGHTING_ORDER.map((id) => {
+              const p = LIGHTING_PRESETS[id];
+              const Icon = id === 'daylight' ? Sun : id === 'evening' ? Sunset : Lightbulb;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  className="btn ghost app-small"
+                  data-testid={`light-${id}`}
+                  aria-pressed={lighting === id}
+                  title={p.title}
+                  onClick={(e) => { e.currentTarget.blur(); setLighting(id); }}
+                >
+                  <Icon size={14} aria-hidden /> {p.label}
+                </button>
+              );
+            })}
+          </div>
         </div>
       )}
       {!walkMode && !compare && (
@@ -94,11 +170,26 @@ export function View3D({ layoutId, readOnly = false }: View3DProps) {
   );
 }
 
-function boundsOf(rooms: Room[]): Bounds {
-  const pts = rooms.flatMap((r) => r.points);
-  const xs = pts.map((p) => p.x), ys = pts.map((p) => p.y);
-  const minX = Math.min(...xs), maxX = Math.max(...xs), minY = Math.min(...ys), maxY = Math.max(...ys);
-  return { cx: (minX + maxX) / 2 * M, cz: (minY + maxY) / 2 * M, span: Math.hypot(maxX - minX, maxY - minY) * M };
+function boundsOf(rooms: Room[]): { bounds: Bounds; houseBox: HouseBox } {
+  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+  let padMinX = Infinity, padMaxX = -Infinity, padMinY = Infinity, padMaxY = -Infinity;
+  for (const r of rooms) {
+    const t = r.wallThickness;
+    for (const p of r.points) {
+      if (p.x < minX) minX = p.x;
+      if (p.x > maxX) maxX = p.x;
+      if (p.y < minY) minY = p.y;
+      if (p.y > maxY) maxY = p.y;
+      if (p.x - t < padMinX) padMinX = p.x - t;
+      if (p.x + t > padMaxX) padMaxX = p.x + t;
+      if (p.y - t < padMinY) padMinY = p.y - t;
+      if (p.y + t > padMaxY) padMaxY = p.y + t;
+    }
+  }
+  return {
+    bounds: { cx: ((minX + maxX) / 2) * M, cz: ((minY + maxY) / 2) * M, span: Math.hypot(maxX - minX, maxY - minY) * M },
+    houseBox: { minX: padMinX * M, maxX: padMaxX * M, minZ: padMinY * M, maxZ: padMaxY * M },
+  };
 }
 
 type Entry = { item: PlacedItem; def: ItemDef };
@@ -107,13 +198,14 @@ const entriesOf = (layout: Layout | null | undefined, getDef: (id: string) => It
   .filter((x): x is Entry => !!x.def);
 
 interface SceneProps {
-  rooms: Room[]; activeRoom: Room; layoutId?: string; readOnly: boolean; walkMode: boolean; top: boolean;
+  rooms: Room[]; activeRoom: Room; layoutId?: string; readOnly: boolean; walkMode: boolean; top: boolean; lighting: LightingPreset;
   setCursor: (c: string) => void; onLock: (s: LockState) => void;
   /** DOM parent for issue labels. */
   overlay: RefObject<HTMLDivElement | null>;
 }
 
-function Scene({ rooms, activeRoom, layoutId, readOnly, walkMode, top, setCursor, onLock, overlay }: SceneProps) {
+function Scene({ rooms, activeRoom, layoutId, readOnly, walkMode, top, lighting, setCursor, onLock, overlay }: SceneProps) {
+  const light = LIGHTING_PRESETS[lighting];
   const layout = useLayout(layoutId);
   const getDef = useGetDef();
   const issues = useIssues(layoutId);
@@ -122,8 +214,7 @@ function Scene({ rooms, activeRoom, layoutId, readOnly, walkMode, top, setCursor
   const showClearances = useStore((s) => s.ui.showClearances);
   const [hovered, setHovered] = useState<string | null>(null);
 
-  const { cx, cz, span } = useMemo(() => boundsOf(rooms), [rooms]);
-  const bounds = useMemo(() => ({ cx, cz, span }), [cx, cz, span]);
+  const { bounds, houseBox } = useMemo(() => boundsOf(rooms), [rooms]);
 
   // Door passages only change with the shell geometry (not with furniture moves), so memoise on that.
   const shellKey = JSON.stringify(rooms.map((r) => [r.points, r.openings, r.wallThickness]));
@@ -169,15 +260,15 @@ function Scene({ rooms, activeRoom, layoutId, readOnly, walkMode, top, setCursor
 
   return (
     <>
-      <color attach="background" args={[BG]} />
+      <color attach="background" args={[light.bg]} />
       <Registrar readOnly={readOnly} />
-      <Lights bounds={bounds} />
-      <Ground bounds={bounds} />
+      <Lights bounds={bounds} preset={light} />
+      <Environment bounds={bounds} houseBox={houseBox} lighting={lighting} groundColor={light.ground} />
       {rooms.map((room, ri) => {
         const active = room.id === activeRoom.id;
         return (
           <group key={room.id} name={`room:${room.id}`}>
-            <RoomShell room={room} cutaway={cutaway && !walkMode} passages={roomPassages[ri]} neighbourWalls={shared[ri]?.full} alwaysShown={shared[ri]?.shared} onFloorClick={(e) => onFloorClick(e, room.id)} onFloorDoubleClick={onFloorDoubleClick} />
+            <RoomShell room={room} cutaway={cutaway && !walkMode} showCeiling={walkMode} passages={roomPassages[ri]} neighbourWalls={shared[ri]?.full} alwaysShown={shared[ri]?.shared} allRooms={rooms} onFloorClick={(e) => onFloorClick(e, room.id)} onFloorDoubleClick={onFloorDoubleClick} />
             <RoomItems
               room={room}
               items={active ? activeItems : undefined}
@@ -272,6 +363,7 @@ function Registrar({ readOnly }: { readOnly: boolean }) {
 function useRoomEnvironment(intensity: number) {
   const gl = useThree((s) => s.gl);
   const scene = useThree((s) => s.scene);
+  const invalidate = useThree((s) => s.invalidate);
   useEffect(() => {
     const pmrem = new THREE.PMREMGenerator(gl);
     const room = new RoomEnvironment();
@@ -279,36 +371,29 @@ function useRoomEnvironment(intensity: number) {
     room.dispose();
     pmrem.dispose();
     scene.environment = env;
-    scene.environmentIntensity = intensity;
+    invalidate();
     return () => { if (scene.environment === env) scene.environment = null; env.dispose(); };
-  }, [gl, scene, intensity]);
+  }, [gl, scene, invalidate]);
+  useEffect(() => {
+    scene.environmentIntensity = intensity;
+    invalidate();
+  }, [scene, intensity, invalidate]);
 }
 
-/** Large matte ground plane around the house: catches the walls' shadows so the model sits on something. */
-function Ground({ bounds }: { bounds: Bounds }) {
-  const size = bounds.span * 6 + 40;
-  return (
-    <mesh rotation-x={-Math.PI / 2} position={[bounds.cx, -0.012, bounds.cz]} receiveShadow raycast={() => null}>
-      <planeGeometry args={[size, size]} />
-      <meshStandardMaterial color={THEME.sceneGround} roughness={1} envMapIntensity={0.4} />
-    </mesh>
-  );
-}
-
-function Lights({ bounds }: { bounds: Bounds }) {
+function Lights({ bounds, preset }: { bounds: Bounds; preset: LightingConfig }) {
   const { cx, cz, span } = bounds;
   const target = useMemo(() => new THREE.Object3D(), []);
   const r = span / 2 + 1;
-  useRoomEnvironment(0.55);
+  useRoomEnvironment(preset.envIntensity);
   return (
     <>
-      <hemisphereLight args={['#ffffff', '#cfc8bd', 0.55]} />
+      <hemisphereLight args={[preset.hemiSky, preset.hemiGround, preset.hemiIntensity]} />
       <primitive object={target} position={[cx, 0, cz]} />
       <directionalLight
         target={target}
-        color="#fff3e2"
+        color={preset.dirColor}
         position={[cx + r * 0.8, r * 2 + 2, cz + r * 0.5]}
-        intensity={2.2}
+        intensity={preset.dirIntensity}
         castShadow
         shadow-mapSize={[2048, 2048]}
         shadow-radius={4}
@@ -341,7 +426,7 @@ function ItemNode({ item, def, highlight, label, onClick, onHover, overlay }: It
   const look = useMemo(() => withItemColors(def, item.colors), [def, item.colors]);
   useEffect(() => {
     ref.current?.traverse((o) => { if ((o as THREE.Mesh).isMesh) { o.castShadow = !flat; o.receiveShadow = true; } });
-  });
+  }, [flat, look.model, def.size]);
   return (
     <group
       ref={ref}

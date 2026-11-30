@@ -31,6 +31,9 @@ export const STYLE_SCHEMA: StyleSchema = {
   rug: [sel('shape', 'Shape', ['rect', 'round']), b('border', 'Border', true)],
   plant: [sel('potShape', 'Pot', ['cylinder', 'tapered', 'square'], 'tapered'), sel('foliage', 'Foliage', ['bushy', 'tall', 'leafy'])],
   tv: [sel('mount', 'Mount', ['stand', 'media-unit'])],
+  kitchen: [sel('kind', 'Unit', ['counter', 'sink', 'stove', 'fridge'])],
+  bathroom: [sel('kind', 'Fixture', ['bathtub', 'toilet', 'vanity'])],
+  laundry: [sel('kind', 'Appliance', ['washer', 'dryer'])],
   box: [n('roundness', 'Roundness', 0.15, 0, 1, 0.05)],
 };
 

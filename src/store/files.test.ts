@@ -3,13 +3,15 @@ import { describe, expect, test, vi } from 'vitest';
 import { strToU8, zipSync } from 'fflate';
 import type { Project } from '../types';
 
-vi.mock('../core/geometry', () => ({ rectRoomPoints: () => [], polygonCentroid: () => ({ x: 0, y: 0 }) }));
+vi.mock('../core/geometry', async () => {
+  const actual = await vi.importActual<typeof import('../core/geometry')>('../core/geometry');
+  return { ...actual, rectRoomPoints: () => [], polygonCentroid: () => ({ x: 0, y: 0 }) };
+});
 vi.mock('../models/presets', () => ({ PRESETS: [] }));
 
 import { deleteBlob, getBlob, putBlob } from './blobs';
-import { exportProject, importProject } from './projectFile';
-import { initPersistence } from './persistence';
-import { createFloorPlan } from './floorPlans';
+import { exportProject, importProject, isProject } from './projectFile';
+import { createFloorPlan, initPersistence } from './floorPlans';
 import { emptyProject, useStore } from './store';
 
 const bytes = (b: Blob) => b.arrayBuffer().then((a) => Array.from(new Uint8Array(a)));
@@ -38,12 +40,35 @@ describe('project file', () => {
     const file = await exportProject(project);
     await deleteBlob(imageId);
     await deleteBlob(photoId);
-    expect(await importProject(file)).toEqual(project);
-    const img = await getBlob(imageId);
+    const imported = await importProject(file);
+    const newImgId = imported.underlay!.imageId;
+    const newPhotoId = imported.library[0].photoId!;
+    expect(newImgId).not.toBe(imageId);
+    expect(newPhotoId).not.toBe(photoId);
+    expect({ ...imported, underlay: { ...imported.underlay!, imageId }, library: [{ ...imported.library[0], photoId }, imported.library[1]] }).toEqual(project);
+    const img = await getBlob(newImgId);
     expect(img?.type).toBe('image/jpeg');
     expect(await bytes(img!)).toEqual([9, 8]);
-    expect((await getBlob(photoId))?.type).toBe('image/webp');
+    expect((await getBlob(newPhotoId))?.type).toBe('image/webp');
     expect(await getBlob('missing')).toBeUndefined();
+  });
+
+  test('import remaps colliding blob ids without overwriting existing blobs and skips unreferenced blobs', async () => {
+    const existingId = await putBlob(new Blob([new Uint8Array([1, 1, 1])], { type: 'image/png' }));
+    const project: Project = {
+      ...emptyProject(),
+      underlay: { imageId: existingId, widthPx: 10, heightPx: 10, cmPerPx: 1, x: 0, y: 0, opacity: 0.5, visible: true },
+    };
+    const crafted = new Blob([zipSync({
+      'project.json': strToU8(JSON.stringify({ format: 'room-planner', version: 1, project, blobTypes: { [existingId]: 'image/png', stray: 'image/png' } })),
+      [`blobs/${existingId}`]: new Uint8Array([9, 9, 9]),
+      'blobs/stray': new Uint8Array([4, 2]),
+    })]);
+    const imported = await importProject(crafted);
+    expect(imported.underlay!.imageId).not.toBe(existingId);
+    expect(await bytes((await getBlob(existingId))!)).toEqual([1, 1, 1]);
+    expect(await bytes((await getBlob(imported.underlay!.imageId))!)).toEqual([9, 9, 9]);
+    expect(await getBlob('stray')).toBeUndefined();
   });
 
   test('invalid files are rejected', async () => {
@@ -52,6 +77,26 @@ describe('project file', () => {
     await expect(importProject(zip({ format: 'other', version: 1 }))).rejects.toThrow(/not a Room Planner file/);
     await expect(importProject(zip({ format: 'room-planner', version: 2 }))).rejects.toThrow(/version/);
     await expect(importProject(zip({ format: 'room-planner', version: 1, project: { rooms: 1 } }))).rejects.toThrow(/damaged/);
+  });
+
+  test('isProject validates opening doorStyle while remaining backward-compatible', () => {
+    const withDoor = (extra: Record<string, unknown>) => ({
+      ...emptyProject(),
+      rooms: [{
+        id: 'r1', name: 'Closet',
+        points: [{ x: 0, y: 0 }, { x: 200, y: 0 }, { x: 200, y: 150 }, { x: 0, y: 150 }],
+        ceilingHeight: 240, wallThickness: 10, wallColor: '#ffffff', floor: 'wood',
+        openings: [{ id: 'o1', kind: 'door', wall: 0, offset: 100, width: 90, height: 203, sill: 0, ...extra }],
+        layouts: [{ id: 'l1', name: 'Layout 1', items: [] }],
+        activeLayoutId: 'l1',
+      }],
+    });
+    expect(isProject(withDoor({}))).toBe(true);
+    expect(isProject(withDoor({ doorStyle: 'single' }))).toBe(true);
+    expect(isProject(withDoor({ doorStyle: 'bifold' }))).toBe(true);
+    expect(isProject(withDoor({ doorStyle: 'sliding' }))).toBe(true);
+    expect(isProject(withDoor({ doorStyle: 'french' }))).toBe(false);
+    expect(isProject(withDoor({ doorStyle: 123 }))).toBe(false);
   });
 });
 
