@@ -28,8 +28,9 @@ export const useGetDef = (): ((defId: string) => ItemDef | undefined) => {
 const NO_ISSUES: Issue[] = [];
 /** Memoised findIssues() for the given (or active) layout of the active room. */
 export const useIssues = (layoutId?: string): Issue[] => {
+  const rooms = useStore((s) => s.project.rooms);
   const room = useActiveRoom();
   const layout = useLayout(layoutId);
   const getDef = useGetDef();
-  return useMemo(() => (room && layout ? findIssues(room, layout, getDef) : NO_ISSUES), [room, layout, getDef]);
+  return useMemo(() => (room && layout ? findIssues(room, layout, getDef, rooms) : NO_ISSUES), [room, layout, getDef, rooms]);
 };

@@ -66,7 +66,10 @@ function PlanCard({ plan, units }: { plan: FloorPlanMeta; units: UnitSystem }) {
               if (name) void attempt('Rename', () => renameFloorPlan(plan.id, name));
             }} />
           ) : (
-            <span className="app-card-name" data-testid="plan-card-name" onDoubleClick={() => setRenaming(true)}>{plan.name}</span>
+            <button type="button" className="app-link app-card-name" data-testid="plan-card-name" title={`Open ${plan.name}`}
+              style={{ width: '100%', textAlign: 'left' }} onClick={open}>
+              {plan.name}
+            </button>
           )}
           <span className="app-card-meta" data-testid="plan-card-meta">{meta}</span>
           <span className="app-card-meta" title={new Date(plan.updatedAt).toLocaleString()}>Edited {timeAgo(plan.updatedAt)}</span>
@@ -112,6 +115,12 @@ export function HomeScreen() {
         <span className="app-mark" aria-hidden><House size={16} /></span>
         <span className="app-home-brand">Room Planner</span>
         <span className="app-spacer" />
+        <button className="btn ghost app-units" data-testid="home-units-toggle"
+          title={`Units: ${units === 'imperial' ? 'feet and inches' : 'metres and centimetres'} (click to switch)`}
+          aria-label={`Units: ${units}. Switch units`}
+          onClick={() => useStore.getState().setUnits(units === 'imperial' ? 'metric' : 'imperial')}>
+          {units === 'imperial' ? 'ft · in' : 'm · cm'}
+        </button>
         <button className="btn ghost" data-testid="home-import" title={`Import a ${PROJECT_FILE_EXTENSION} file as a new floor plan`} onClick={importer.pick}>
           <FolderOpen size={16} /> Import
         </button>
@@ -153,14 +162,6 @@ export function HomeScreen() {
               </div>
               <div className="app-home-grid" data-testid="plan-grid">
                 {plans.map((p) => <PlanCard key={p.id} plan={p} units={units} />)}
-                <div className="app-card app-card-new">
-                  <h3><Plus size={16} /> New floor plan</h3>
-                  {startOptions('plan').map((o) => (
-                    <button key={o.id} className="app-menu-item" data-testid={`home-card-${o.id}`} onClick={() => void newFloorPlan(o.id)}>
-                      {o.icon}<span>{o.label}<small>{o.hint}</small></span>
-                    </button>
-                  ))}
-                </div>
               </div>
             </>
           )}

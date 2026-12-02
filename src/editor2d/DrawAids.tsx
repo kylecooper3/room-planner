@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { useStore } from '../store/store';
 import { useBlobUrl } from '../store/blobs';
 import type { Vec2 } from '../types';
-import { Check, Undo2 } from 'lucide-react';
+import { Check, Undo2, X } from 'lucide-react';
 import { THEME } from '../theme';
 
 /** Floating bar shown while the draw-room tool is active: the hint, then Done (no outline yet) or Undo point / Finish room. `next`: rooms already exist; `overPlan`: tracing a visible plan image. */
@@ -37,6 +37,33 @@ export function DrawHud({ count, next, overPlan, free, canFinish, measure, onUnd
   );
 }
 
+/** Compact floating HUD for draw-wall, measure, and place-opening tools. */
+export function ToolHud({ hint, sub, value, onClear, onDone, doneLabel = 'Done' }: {
+  hint: string; sub?: string; value?: string | null; onClear?: () => void; onDone: () => void; doneLabel?: string;
+}) {
+  return (
+    <div className="pe-drawbar" data-testid="tool-hud">
+      <div className="pe-drawbar-in app-float">
+        <div className="pe-drawbar-hint" role="status" data-testid="tool-hud-hint">
+          <strong>{hint}</strong>
+          {value ? <span className="pe-measure" data-testid="tool-hud-value">{value}</span> : sub && <small>{sub}</small>}
+        </div>
+        <div className="pe-drawbar-actions">
+          {onClear && (
+            <button type="button" className="btn ghost" data-testid="tool-hud-clear" title="Clear measurement (Esc)" onClick={onClear}>
+              <X size={16} aria-hidden /><span className="pe-drawbar-label">Clear</span>
+            </button>
+          )}
+          <button type="button" className="btn primary" data-testid="tool-hud-done" title={`${doneLabel} (Esc)`} onClick={onDone}>
+            {doneLabel === 'Cancel' ? <X size={16} aria-hidden /> : <Check size={16} aria-hidden />}
+            <span className="pe-drawbar-label">{doneLabel}</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 const LOUPE = 128;
 const ZOOM = 3;
 
@@ -57,7 +84,7 @@ export function Loupe({ center, k, view, pane, children }: {
   return (
     <div className="pe-loupe" data-testid="loupe" style={{ left, top, width: LOUPE, height: LOUPE }}>
       <svg width={LOUPE} height={LOUPE} viewBox={`${center.x - r} ${center.y - r} ${2 * r} ${2 * r}`}>
-        <rect x={center.x - r} y={center.y - r} width={2 * r} height={2 * r} fill="#ffffff" />
+        <rect x={center.x - r} y={center.y - r} width={2 * r} height={2 * r} fill={THEME.planBg} />
         {url && <image href={url} x={u.x} y={u.y} width={u.widthPx * u.cmPerPx} height={u.heightPx * u.cmPerPx} preserveAspectRatio="none" />}
         {children}
         <line x1={center.x - r} y1={center.y} x2={center.x - r * 0.15} y2={center.y} {...line} />

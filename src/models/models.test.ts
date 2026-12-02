@@ -112,8 +112,9 @@ describe('PRESETS', () => {
   });
   it('includes kitchen, bathroom, and laundry presets with front clearances and multi-part geometry', () => {
     const expected = [
-      'preset-bathtub', 'preset-toilet', 'preset-vanity',
+      'preset-bathtub', 'preset-shower', 'preset-toilet', 'preset-vanity',
       'preset-kitchen-counter', 'preset-kitchen-sink', 'preset-stove', 'preset-fridge',
+      'preset-dishwasher', 'preset-kitchen-island',
       'preset-washer', 'preset-dryer',
     ];
     for (const id of expected) {
@@ -130,6 +131,18 @@ describe('PRESETS', () => {
         const planDetail = parts.filter((p) => p.size[0] > min && p.size[2] > min
           && !(Math.abs(p.size[0] - def!.size.w) < 0.5 && Math.abs(p.size[2] - def!.size.d) < 0.5 && p.shape === 'box'));
         expect(planDetail.length, `${id} 2D symbol details`).toBeGreaterThanOrEqual(3);
+      }
+    }
+  });
+  it('includes bar-stool and ottoman presets with multi-part AABB-fitted geometry', () => {
+    for (const id of ['preset-bar-stool', 'preset-ottoman']) {
+      const def = PRESETS.find((p) => p.id === id);
+      expect(def, id).toBeDefined();
+      if (def!.model.kind === 'parametric') {
+        const parts = generateModel(def!.model, def!.size);
+        expect(parts.length).toBeGreaterThanOrEqual(5);
+        expect(parts.length).toBeLessThanOrEqual(40);
+        checkBounds(parts, def!.size);
       }
     }
   });

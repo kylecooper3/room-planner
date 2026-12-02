@@ -21,17 +21,27 @@ const Pane = ({ children, label }: { children: ReactNode; label?: string }) => (
 function CompareView() {
   const room = useActiveRoom();
   const compareId = useStore((st) => st.ui.compareLayoutId);
+  const roomOpen = useStore((st) => st.ui.roomOpen);
   const [mode, setMode] = useState<'2d' | '3d'>('2d');
-  if (!room) return null;
+  const s = useStore.getState;
+  if (!room) {
+    return (
+      <div className="app-compare-empty" data-testid="compare-no-room">
+        <p>Add a room first to compare layouts.</p>
+        <button className="btn primary" data-testid="compare-back-plan" onClick={() => s().setUI({ view: 'plan' })}>
+          Back to Plan
+        </button>
+      </div>
+    );
+  }
   const left = room.layouts.find((l) => l.id === room.activeLayoutId);
   const others = room.layouts.filter((l) => l.id !== room.activeLayoutId);
   const right = others.find((l) => l.id === compareId) ?? others[0];
-  const s = useStore.getState;
 
   if (!right) {
     return (
       <div className="app-compare-empty">
-        <p>Compare needs two layouts of this room.</p>
+        <p>Compare needs two layouts of {room.name}.</p>
         <button className="btn primary" data-testid="compare-duplicate"
           onClick={() => s().setUI({ compareLayoutId: s().duplicateLayout(room.activeLayoutId) })}>
           <Copy size={15} /> Duplicate this layout to compare
@@ -44,6 +54,7 @@ function CompareView() {
   return (
     <div className="app-compare">
       <div className="app-compare-bar">
+        <span className="app-plan-name" data-testid="compare-room-name">{room.name}</span>
         <div className="app-segmented" role="group" aria-label="Compare in">
           {(['2d', '3d'] as const).map((m) => (
             <button key={m} className={`btn${mode === m ? ' active' : ''}`} aria-pressed={mode === m} data-testid={`compare-${m}`} onClick={() => setMode(m)}>
@@ -51,6 +62,13 @@ function CompareView() {
             </button>
           ))}
         </div>
+        {!roomOpen && (
+          <label className="app-compare-pick">Layout
+            <select data-testid="compare-left-layout" value={room.activeLayoutId} onChange={(e) => s().setActiveLayout(e.target.value)}>
+              {room.layouts.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
+            </select>
+          </label>
+        )}
         <label className="app-compare-pick">Compare with
           <select data-testid="compare-layout" value={right.id} onChange={(e) => s().setUI({ compareLayoutId: e.target.value })}>
             {others.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
@@ -75,7 +93,6 @@ export function ViewArea() {
   return (
     <main className="app-view" data-testid="view-area" {...drop.handlers}>
       <div className="app-view-row">
-        <ToolRail />
         {tracing && <TracePanel />}
         <div className="app-view-main">
           {view === 'compare' ? <CompareView /> : (
@@ -84,6 +101,7 @@ export function ViewArea() {
               {view !== 'plan' && <Pane><View3D /></Pane>}
             </div>
           )}
+          {view !== 'compare' && <ToolRail />}
           {((tracing && !hasPlan) || drop.over) && <PlanDropZone over={drop.over} error={drop.error} onError={drop.setError} />}
           {showWelcome && <div className="app-welcome-backdrop"><WelcomeCard /></div>}
         </div>

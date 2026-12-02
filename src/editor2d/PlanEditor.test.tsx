@@ -131,4 +131,53 @@ describe('PlanEditor', () => {
     expect(host.querySelector('[data-testid="plan-corner"]')).toBeNull();
     expect(host.querySelector('[data-testid="plan-svg"]')?.getAttribute('data-readonly')).toBe('true');
   });
+
+  it('renders non-active rooms active-layout furniture in plan-other-items and shows honest room tooltip', () => {
+    const neighbour: Room = {
+      ...room, id: 'r2', name: 'Guest Room',
+      points: room.points.map((p) => ({ x: p.x + 500, y: p.y })), openings: [],
+      layouts: [{ id: 'l2', name: 'A', items: [{ id: 'i-other', defId: 'preset-bed-queen', x: 700, y: 150, rotation: 0 }] }],
+      activeLayoutId: 'l2',
+    };
+    useStore.setState({
+      project: { ...useStore.getState().project, rooms: [room, neighbour], activeRoomId: 'r1' },
+      ui: { ...useStore.getState().ui, selection: null, tool: 'select', roomOpen: false },
+    });
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    act(() => { root = createRoot(host); root.render(<PlanEditor />); });
+
+    const otherRoom = host.querySelector('[data-testid="plan-other-room"]')!;
+    expect(otherRoom.querySelector('title')?.textContent).toContain('Click to select · double-click to open');
+    const otherItems = host.querySelector('[data-testid="plan-other-items"]')!;
+    expect(otherItems).not.toBeNull();
+    expect(otherItems.getAttribute('pointer-events')).toBe('none');
+    expect(otherItems.getAttribute('opacity')).toBe('0.92');
+    expect(otherItems.querySelectorAll('[data-testid="plan-other-item"]')).toHaveLength(1);
+    expect(otherItems.textContent).toContain('Queen bed');
+
+    // Room level dims other rooms' furniture
+    act(() => { useStore.setState({ ui: { ...useStore.getState().ui, roomOpen: true } }); });
+    expect(host.querySelector('[data-testid="plan-other-items"]')?.getAttribute('opacity')).toBe('0.35');
+  });
+
+  it('shows ToolHud for draw-wall, measure, and place-opening and exits on Done/Cancel', () => {
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    useStore.setState({ ui: { ...useStore.getState().ui, tool: 'draw-wall' } });
+    act(() => { root = createRoot(host); root.render(<PlanEditor />); });
+    expect(host.querySelector('[data-testid="tool-hud-hint"]')?.textContent).toContain('Click start point');
+    act(() => { (host.querySelector('[data-testid="tool-hud-done"]') as HTMLButtonElement).click(); });
+    expect(useStore.getState().ui.tool).toBe('select');
+
+    act(() => { useStore.setState({ ui: { ...useStore.getState().ui, tool: 'measure' } }); });
+    expect(host.querySelector('[data-testid="tool-hud-hint"]')?.textContent).toContain('Click start point to measure');
+    act(() => { (host.querySelector('[data-testid="tool-hud-done"]') as HTMLButtonElement).click(); });
+    expect(useStore.getState().ui.tool).toBe('select');
+
+    act(() => { useStore.setState({ ui: { ...useStore.getState().ui, tool: 'place-opening', openingKind: 'window' } }); });
+    expect(host.querySelector('[data-testid="tool-hud-hint"]')?.textContent).toContain('Click a wall to place window');
+    act(() => { (host.querySelector('[data-testid="tool-hud-done"]') as HTMLButtonElement).click(); });
+    expect(useStore.getState().ui.tool).toBe('select');
+  });
 });

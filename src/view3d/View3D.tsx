@@ -16,7 +16,7 @@ import { registerView3d } from './exportPng';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { THEME } from '../theme';
 import './v3-view3d.css';
-import { ArrowDownToLine, Footprints, Lightbulb, Map as MapIcon, Sun, Sunset } from 'lucide-react';
+import { ArrowDownToLine, Footprints, Lightbulb, Map as MapIcon, Scissors, Sun, Sunset } from 'lucide-react';
 
 export interface View3DProps {
   /** Layout of the active room to show; defaults to the active layout. */
@@ -29,6 +29,7 @@ export type LightingPreset = 'daylight' | 'evening' | 'studio';
 
 export interface LightingConfig {
   label: string;
+  shortLabel: string;
   title: string;
   bg: string;
   ground: string;
@@ -43,6 +44,7 @@ export interface LightingConfig {
 export const LIGHTING_PRESETS: Record<LightingPreset, LightingConfig> = {
   daylight: {
     label: 'Daylight',
+    shortLabel: 'Day',
     title: 'Natural daylight',
     bg: THEME.sceneBg,
     ground: THEME.sceneGround,
@@ -55,6 +57,7 @@ export const LIGHTING_PRESETS: Record<LightingPreset, LightingConfig> = {
   },
   evening: {
     label: 'Warm Evening',
+    shortLabel: 'Evening',
     title: 'Warm evening ambience',
     bg: '#282b34',
     ground: '#32353f',
@@ -67,6 +70,7 @@ export const LIGHTING_PRESETS: Record<LightingPreset, LightingConfig> = {
   },
   studio: {
     label: 'Studio',
+    shortLabel: 'Studio',
     title: 'Bright neutral studio',
     bg: '#f4f5f7',
     ground: '#eaecef',
@@ -93,6 +97,7 @@ export function View3D({ layoutId, readOnly = false }: View3DProps) {
   const allRooms = useStore((s) => (compare ? NO_ROOMS : s.project.rooms));
   const rooms = useMemo(() => (compare ? (room ? [room] : []) : allRooms).filter((r) => r.points.length >= 3), [compare, room, allRooms]);
   const walkMode = useStore((s) => s.ui.walkMode) && !compare && rooms.length > 0;
+  const cutaway = useStore((s) => s.ui.cutaway);
   const [lock, setLock] = useState<LockState>('free');
   const [top, setTop] = useState(false);
   const [lighting, setLighting] = useState<LightingPreset>('daylight');
@@ -106,6 +111,8 @@ export function View3D({ layoutId, readOnly = false }: View3DProps) {
     );
   }
   const setWalk = (on: boolean) => useStore.getState().setUI({ walkMode: on });
+  const nextLighting = LIGHTING_ORDER[(LIGHTING_ORDER.indexOf(lighting) + 1) % LIGHTING_ORDER.length];
+  const LightIcon = lighting === 'daylight' ? Sun : lighting === 'evening' ? Sunset : Lightbulb;
   return (
     <div data-testid="view3d" className="v3-root" ref={rootRef}>
       <Canvas
@@ -123,36 +130,28 @@ export function View3D({ layoutId, readOnly = false }: View3DProps) {
         <div className="v3-cams app-float" role="group" aria-label="Camera">
           {/* blur: a focused button would be "clicked" by Space (jump) */}
           <button type="button" className="btn ghost" data-testid="cam-overview" aria-pressed={!walkMode} title="Orbit, pan and zoom over the whole home"
-            onClick={(e) => { e.currentTarget.blur(); setWalk(false); }}><MapIcon size={16} aria-hidden /> Overview</button>
+            onClick={(e) => { e.currentTarget.blur(); setWalk(false); }}><MapIcon size={15} aria-hidden /> Overview</button>
           <button type="button" className="btn ghost" data-testid="cam-walk" aria-pressed={walkMode} title="Walk around inside, first person"
-            onClick={(e) => { e.currentTarget.blur(); setWalk(true); }}><Footprints size={16} aria-hidden /> Walk</button>
+            onClick={(e) => { e.currentTarget.blur(); setWalk(true); }}><Footprints size={15} aria-hidden /> Walk</button>
           {!walkMode && (
             <>
               <span className="app-float-sep" aria-hidden />
               <button type="button" className="btn ghost" data-testid="cam-top" aria-pressed={top} title="Look straight down (click again to go back)"
-                onClick={(e) => { e.currentTarget.blur(); setTop((t) => !t); }}><ArrowDownToLine size={16} aria-hidden /> Top view</button>
+                onClick={(e) => { e.currentTarget.blur(); setTop((t) => !t); }}><ArrowDownToLine size={15} aria-hidden /> Top view</button>
+              <button type="button" className="btn ghost" data-testid="cam-cutaway" aria-pressed={cutaway} title="Cut away near walls to see inside"
+                onClick={(e) => { e.currentTarget.blur(); useStore.getState().setUI({ cutaway: !cutaway }); }}><Scissors size={15} aria-hidden /> Cutaway</button>
             </>
           )}
           <span className="app-float-sep" aria-hidden />
-          <div className="v3-lighting" role="group" aria-label="Lighting">
-            {LIGHTING_ORDER.map((id) => {
-              const p = LIGHTING_PRESETS[id];
-              const Icon = id === 'daylight' ? Sun : id === 'evening' ? Sunset : Lightbulb;
-              return (
-                <button
-                  key={id}
-                  type="button"
-                  className="btn ghost app-small"
-                  data-testid={`light-${id}`}
-                  aria-pressed={lighting === id}
-                  title={p.title}
-                  onClick={(e) => { e.currentTarget.blur(); setLighting(id); }}
-                >
-                  <Icon size={14} aria-hidden /> {p.label}
-                </button>
-              );
-            })}
-          </div>
+          <button
+            type="button"
+            className="btn ghost"
+            data-testid="cam-lighting"
+            title={`Lighting: ${LIGHTING_PRESETS[lighting].label} — switch to ${LIGHTING_PRESETS[nextLighting].label}`}
+            onClick={(e) => { e.currentTarget.blur(); setLighting(nextLighting); }}
+          >
+            <LightIcon size={15} aria-hidden /> {LIGHTING_PRESETS[lighting].shortLabel}
+          </button>
         </div>
       )}
       {!walkMode && !compare && (
@@ -232,6 +231,22 @@ function Scene({ rooms, activeRoom, layoutId, readOnly, walkMode, top, lighting,
   }, [issues]);
 
   const activeItems = useMemo(() => entriesOf(layout, getDef), [layout, getDef]);
+  const litLampIds = useMemo(() => {
+    const ids = new Set<string>();
+    if (lighting !== 'evening') return ids;
+    for (const r of rooms) {
+      const entries = r.id === activeRoom.id
+        ? activeItems
+        : entriesOf(r.layouts.find((l) => l.id === r.activeLayoutId), getDef);
+      for (const { item, def } of entries) {
+        if (def.model.kind === 'parametric' && def.model.category === 'lamp') {
+          ids.add(item.id);
+          if (ids.size >= 4) return ids;
+        }
+      }
+    }
+    return ids;
+  }, [lighting, rooms, activeRoom.id, activeItems, getDef]);
   const start = useMemo(() => walkStart(activeRoom, activeItems.filter(({ def }) => !isFlat(def)).map(({ item, def }) => ({ item, size: def.size }))),
     [activeRoom, activeItems]);
   const drop = useRef<{ pos: Vec2; yaw: number } | null>(null); // set by double-clicking the floor
@@ -276,6 +291,7 @@ function Scene({ rooms, activeRoom, layoutId, readOnly, walkMode, top, lighting,
               messages={active ? messages : undefined}
               selectedId={active ? selectedId : null}
               hovered={hovered}
+              litLampIds={litLampIds}
               overlay={overlay}
               onClick={(id, e) => {
                 e.stopPropagation();
@@ -309,12 +325,13 @@ interface RoomItemsProps {
   messages?: Map<string, string[]>;
   selectedId: string | null;
   hovered: string | null;
+  litLampIds: ReadonlySet<string>;
   overlay: RefObject<HTMLDivElement | null>;
   onClick: (id: string, e: ThreeEvent<MouseEvent>) => void;
   onHover: (id: string, on: boolean) => void;
 }
 
-function RoomItems({ room, items, getDef, messages, selectedId, hovered, overlay, onClick, onHover }: RoomItemsProps) {
+function RoomItems({ room, items, getDef, messages, selectedId, hovered, litLampIds, overlay, onClick, onHover }: RoomItemsProps) {
   const layout = room.layouts.find((l) => l.id === room.activeLayoutId);
   const own = useMemo(() => (items ? null : entriesOf(layout, getDef)), [items, layout, getDef]);
   return (
@@ -325,6 +342,7 @@ function RoomItems({ room, items, getDef, messages, selectedId, hovered, overlay
           item={item}
           def={def}
           highlight={messages?.has(item.id) ? 'error' : item.id === selectedId ? 'selected' : 'none'}
+          emitLight={litLampIds.has(item.id)}
           overlay={overlay}
           label={hovered === item.id || item.id === selectedId ? messages?.get(item.id) : undefined}
           onClick={(e) => onClick(item.id, e)}
@@ -414,13 +432,14 @@ interface ItemNodeProps {
   item: PlacedItem;
   def: ItemDef;
   highlight: 'none' | 'selected' | 'error';
+  emitLight: boolean;
   label?: string[];
   onClick: (e: ThreeEvent<MouseEvent>) => void;
   onHover: (on: boolean) => void;
   overlay: RefObject<HTMLDivElement | null>;
 }
 
-function ItemNode({ item, def, highlight, label, onClick, onHover, overlay }: ItemNodeProps) {
+function ItemNode({ item, def, highlight, emitLight, label, onClick, onHover, overlay }: ItemNodeProps) {
   const ref = useRef<THREE.Group>(null);
   const flat = isFlat(def);
   const look = useMemo(() => withItemColors(def, item.colors), [def, item.colors]);
@@ -437,6 +456,9 @@ function ItemNode({ item, def, highlight, label, onClick, onHover, overlay }: It
       onPointerOut={() => onHover(false)}
     >
       <ItemModelView model={look.model} size={def.size} highlight={highlight} />
+      {emitLight && (
+        <pointLight color="#ffdca8" intensity={1.2} distance={4.5} decay={2} position={[0, def.size.h * M * 0.85, 0]} />
+      )}
       {label && label.length > 0 && (
         <Label3D overlay={overlay} position={[0, def.size.h * M + 0.25, 0]} lines={label} />
       )}

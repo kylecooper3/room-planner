@@ -1,4 +1,5 @@
 import { CM_PER_FOOT, type UnitSystem } from '../types';
+import { THEME } from '../theme';
 import { polygonArea } from '../core/geometry';
 import { formatArea, formatLength } from '../core/units';
 import { useStore } from '../store/store';
@@ -81,16 +82,16 @@ export const exportPlanPng = async (): Promise<Blob> => {
     canvas.height = totalH;
     const c = canvas.getContext('2d');
     if (!c) throw new Error('Canvas unavailable');
-    c.fillStyle = '#ffffff';
+    c.fillStyle = THEME.planBg;
     c.fillRect(0, 0, canvas.width, canvas.height);
     c.drawImage(img, 0, 0, planW, drawH);
 
     // Subtle presentation footer: room title + area on the left, graphic scale bar on the right.
     const padX = Math.round(Math.max(24, planW * 0.025));
     const y0 = drawH;
-    c.fillStyle = '#f8f9fa';
+    c.fillStyle = THEME.surface;
     c.fillRect(0, y0, planW, footerH);
-    c.strokeStyle = '#e2e5ea';
+    c.strokeStyle = THEME.border;
     c.lineWidth = Math.max(1, Math.round(footerH * 0.02));
     c.beginPath();
     c.moveTo(0, y0 + 0.5);
@@ -105,11 +106,11 @@ export const exportPlanPng = async (): Promise<Blob> => {
     const font = 'system-ui, -apple-system, Segoe UI, Roboto, sans-serif';
     c.textBaseline = 'middle';
     c.textAlign = 'left';
-    c.fillStyle = '#1d2025';
+    c.fillStyle = THEME.text;
     c.font = `600 ${titleSize}px ${font}`;
     c.fillText(title, padX, y0 + (subtitle ? footerH * 0.38 : footerH * 0.5));
     if (subtitle) {
-      c.fillStyle = '#5c626c';
+      c.fillStyle = THEME.text2;
       c.font = `400 ${subSize}px ${font}`;
       c.fillText(subtitle, padX, y0 + footerH * 0.7);
     }
@@ -120,15 +121,15 @@ export const exportPlanPng = async (): Promise<Blob> => {
       const barX = planW - padX - scaleBarPx;
       const barY = y0 + Math.round(footerH * 0.58);
       const half = Math.round(scaleBarPx / 2);
-      c.fillStyle = '#1d2025';
+      c.fillStyle = THEME.text;
       c.fillRect(barX, barY, half, barH);
-      c.fillStyle = '#ffffff';
+      c.fillStyle = THEME.planBg;
       c.fillRect(barX + half, barY, scaleBarPx - half, barH);
-      c.strokeStyle = '#1d2025';
+      c.strokeStyle = THEME.text;
       c.lineWidth = Math.max(1.5, Math.round(footerH * 0.02));
       c.strokeRect(barX, barY, scaleBarPx, barH);
 
-      c.fillStyle = '#1d2025';
+      c.fillStyle = THEME.text;
       c.font = `500 ${subSize}px ${font}`;
       c.textAlign = 'left';
       c.fillText('0', barX, barY - Math.round(barH * 1.4));

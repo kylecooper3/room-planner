@@ -1,0 +1,131 @@
+/* Floating bottom-center glassmorphic tool dock (Figma / Spline aesthetic). */
+.app-view-main { position: relative; }
+
+.app-dock {
+  position: absolute;
+  left: 50%;
+  bottom: 16px;
+  transform: translateX(-50%);
+  z-index: 15;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  max-width: calc(100% - 24px);
+  padding: 5px 6px;
+  border-radius: 14px;
+  background: rgba(19, 22, 31, 0.84);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    0 14px 36px rgba(0, 0, 0, 0.56),
+    0 2px 8px rgba(0, 0, 0, 0.32);
+}
+
+.app-dock-sep {
+  width: 1px;
+  height: 20px;
+  margin: 0 3px;
+  background: rgba(255, 255, 255, 0.1);
+  flex-shrink: 0;
+}
+
+.app-dock-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 10px;
+  flex-shrink: 0;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--text-2);
+  font: 500 12.5px/1 var(--font);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease, box-shadow 140ms ease, transform 120ms ease;
+}
+
+.app-dock-icon-btn {
+  width: 34px;
+  padding: 0;
+}
+
+.app-dock-btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text);
+}
+
+.app-dock-btn:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.app-dock-btn:focus-visible {
+  outline: none;
+  box-shadow: var(--focus);
+}
+
+.app-dock-btn.active {
+  background: var(--accent);
+  color: #fff;
+  border-color: rgba(255, 255, 255, 0.16);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24), 0 2px 12px rgba(91, 140, 255, 0.35);
+}
+
+.app-dock-btn.active:hover:not(:disabled) {
+  background: var(--accent-hover);
+  color: #fff;
+}
+
+.app-dock-btn:disabled {
+  opacity: 0.38;
+  cursor: not-allowed;
+}
+
+.app-dock-kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 4px;
+  margin-left: 1px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-bottom-width: 1px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text-3);
+  font: 600 10px/1 var(--font);
+}
+
+.app-dock-btn.active .app-dock-kbd {
+  background: rgba(255, 255, 255, 0.2);
+  border-color: rgba(255, 255, 255, 0.22);
+  color: rgba(255, 255, 255, 0.92);
+}
+
+.app-dock .app-menu {
+  display: inline-flex;
+}
+
+.app-dock .app-menu-list.up {
+  left: auto;
+  right: 0;
+  top: auto;
+  bottom: calc(100% + 10px);
+}
+
+@media (max-width: 960px) {
+  .app-dock-label,
+  .app-dock-kbd {
+    display: none;
+  }
+
+  .app-dock-btn {
+    width: 34px;
+    padding: 0;
+  }
+}

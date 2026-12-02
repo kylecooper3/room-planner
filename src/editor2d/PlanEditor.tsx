@@ -19,6 +19,7 @@ import type { PlanView } from './planContext';
 import { MAX_WALL_CM, SNAP_PX, snapPoint, WALL_SNAP_PX } from './drawSnap';
 import type { SnapHit } from './drawSnap';
 import { useDrawRoom } from './drawRoom';
+import { ToolHud } from './DrawAids';
 import { FONT, GUIDE, Label, SnapMarker, pts } from './planShapes';
 import { mix, OpeningSymbol, symbolParts } from './planSymbols';
 import { insertCorner, openingsClash, resizeOpening, sharedChain, slideWall, snapSlide, wallJoin, wallNormal } from './wallEdit';
@@ -45,8 +46,9 @@ const STROKE = THEME.planItemStroke;
 const DIM = THEME.planDim;
 /** Screen px a left press may travel before it becomes a pan instead of a click (draw tool). */
 const CLICK_SLOP = 4;
-/** Near-white floor fills with only a hint of the finish. */
-const FLOOR_FILL: Record<Room['floor'], string> = { wood: '#fbf8f3', carpet: '#f9f8f6', tile: THEME.planFloor };
+/** Dark-blueprint floor fills with a subtle hint of the finish. */
+const FLOOR_FILL: Record<Room['floor'], string> = { wood: '#211e1a', carpet: '#1d1f29', tile: THEME.planFloor };
+const OPENING_LABEL: Record<Opening['kind'], string> = { door: 'door', window: 'window', open: 'opening', outlet: 'outlet', radiator: 'radiator' };
 
 type Gesture =
   /** enter: plan level, the room clicked; highlighted on release unless the press became a pan (double-click opens it). */
@@ -478,6 +480,12 @@ export function PlanEditor({ layoutId, readOnly = false }: PlanEditorProps) {
   const placed = (layout?.items ?? []).flatMap((it) => { const def = getDef(it.defId); return def ? [{ it, def }] : []; });
   const flats = placed.filter((p) => isFlat(p.def));
   const solids = placed.filter((p) => !isFlat(p.def));
+  const otherPlaced = others.flatMap((r) => {
+    const l = r.layouts.find((x) => x.id === r.activeLayoutId) ?? r.layouts[0];
+    return (l?.items ?? []).flatMap((it) => { const def = getDef(it.defId); return def ? [{ roomId: r.id, it, def }] : []; });
+  });
+  const otherFlats = otherPlaced.filter((p) => isFlat(p.def));
+  const otherSolids = otherPlaced.filter((p) => !isFlat(p.def));
   const floor = room ? FLOOR_FILL[room.floor] ?? FLOOR_FILL.wood : FLOOR_FILL.wood;
   const editable = !readOnly && tool === 'select';
   const sel = ui.selection;
@@ -500,34 +508,43 @@ export function PlanEditor({ layoutId, readOnly = false }: PlanEditorProps) {
     return <g data-chrome="" strokeWidth={1 / k}>{lines}</g>;
   };
 
-  const renderItem = ({ it, def }: { it: PlacedItem; def: ItemDef }) => {
+  const renderItemShape = (it: PlacedItem, def: ItemDef, bad: boolean) => {
     const { w, d } = def.size;
-    const its = issuesFor(it.id);
-    const bad = its.length > 0;
-    const selected = sel?.type === 'item' && sel.id === it.id;
     const look = withItemColors(def, it.colors);
     const base = bodyColor(look);
     const flat = isFlat(def);
     const line = bad ? DANGER : STROKE;
     return (
+      <>
+        <rect x={-w / 2} y={-d / 2} width={w} height={d} rx={Math.min(w, d) * 0.02} fill={mix(THEME.planItemFill, base, flat ? 0.3 : 0.22)}
+          fillOpacity={flat ? 0.45 : 1} stroke={line} strokeWidth={(bad ? 2 : 1) / k} strokeDasharray={flat ? `${6 / k} ${3 / k}` : undefined} />
+        {!flat && symbolParts(def).map((p, i) => {
+          const fill = mix(THEME.planItemFill, p.color ?? (look.model.kind === 'parametric' ? look.model.colors[p.role] : base), 0.28);
+          const [sx, , sz] = p.size, [px, , pz] = p.position;
+          return p.shape === 'box'
+            ? <rect key={i} x={px - sx / 2} y={pz - sz / 2} width={sx} height={sz} rx={Math.min(p.round ?? 0, sx / 2, sz / 2)} fill={fill}
+              stroke={line} strokeOpacity={0.55} strokeWidth={0.75 / k} pointerEvents="none" />
+            : <ellipse key={i} cx={px} cy={pz} rx={sx / 2} ry={sz / 2} fill={fill} stroke={line} strokeOpacity={0.55} strokeWidth={0.75 / k} pointerEvents="none" />;
+        })}
+        {bad && <rect x={-w / 2} y={-d / 2} width={w} height={d} fill={DANGER} fillOpacity={0.22} pointerEvents="none" />}
+        {!flat && (
+          <line x1={-w / 2} y1={d / 2} x2={w / 2} y2={d / 2} stroke={line} strokeWidth={2 / k} pointerEvents="none" />
+        )}
+      </>
+    );
+  };
+
+  const renderItem = ({ it, def }: { it: PlacedItem; def: ItemDef }) => {
+    const { w, d } = def.size;
+    const its = issuesFor(it.id);
+    const bad = its.length > 0;
+    const selected = sel?.type === 'item' && sel.id === it.id;
+    return (
       <g key={it.id} data-testid="plan-item" data-item-id={it.id} data-issue={bad ? 'true' : 'false'} pointerEvents={ui.roomOpen ? undefined : 'none'}
         onPointerEnter={() => setHoverItem(it.id)} onPointerLeave={() => setHoverItem((h) => (h === it.id ? null : h))}>
         {bad && <title>{its.map((i) => i.message).join('\n')}</title>}
         <g transform={`translate(${it.x} ${it.y}) rotate(${it.rotation})`}>
-          <rect x={-w / 2} y={-d / 2} width={w} height={d} rx={Math.min(w, d) * 0.02} fill={mix(THEME.planItemFill, base, flat ? 0.3 : 0.22)}
-            fillOpacity={flat ? 0.45 : 1} stroke={line} strokeWidth={(bad ? 2 : 1) / k} strokeDasharray={flat ? `${6 / k} ${3 / k}` : undefined} />
-          {!flat && symbolParts(def).map((p, i) => {
-            const fill = mix('#ffffff', p.color ?? (look.model.kind === 'parametric' ? look.model.colors[p.role] : base), 0.16);
-            const [sx, , sz] = p.size, [px, , pz] = p.position;
-            return p.shape === 'box'
-              ? <rect key={i} x={px - sx / 2} y={pz - sz / 2} width={sx} height={sz} rx={Math.min(p.round ?? 0, sx / 2, sz / 2)} fill={fill}
-                stroke={line} strokeOpacity={0.55} strokeWidth={0.75 / k} pointerEvents="none" />
-              : <ellipse key={i} cx={px} cy={pz} rx={sx / 2} ry={sz / 2} fill={fill} stroke={line} strokeOpacity={0.55} strokeWidth={0.75 / k} pointerEvents="none" />;
-          })}
-          {bad && <rect x={-w / 2} y={-d / 2} width={w} height={d} fill={DANGER} fillOpacity={0.22} pointerEvents="none" />}
-          {!flat && (
-            <line x1={-w / 2} y1={d / 2} x2={w / 2} y2={d / 2} stroke={line} strokeWidth={2 / k} pointerEvents="none" />
-          )}
+          {renderItemShape(it, def, bad)}
           {selected && (
             <g data-chrome="">
               <rect x={-w / 2 - 3 / k} y={-d / 2 - 3 / k} width={w + 6 / k} height={d + 6 / k} rx={2 / k} fill="none" stroke={ACCENT}
@@ -535,7 +552,7 @@ export function PlanEditor({ layoutId, readOnly = false }: PlanEditorProps) {
               {editable && (
                 <>
                   <line x1={0} y1={-d / 2 - 3 / k} x2={0} y2={-d / 2 - 22 / k} stroke={ACCENT} strokeWidth={1.5 / k} pointerEvents="none" />
-                  <circle data-testid="rotate-handle" cx={0} cy={-d / 2 - 28 / k} r={6 / k} fill="#ffffff" stroke={ACCENT}
+                  <circle data-testid="rotate-handle" cx={0} cy={-d / 2 - 28 / k} r={6 / k} fill={THEME.surface} stroke={ACCENT}
                     strokeWidth={1.5 / k} style={{ cursor: 'grab' }} />
                 </>
               )}
@@ -546,6 +563,15 @@ export function PlanEditor({ layoutId, readOnly = false }: PlanEditorProps) {
       </g>
     );
   };
+
+  const renderOtherItem = ({ roomId, it, def }: { roomId: string; it: PlacedItem; def: ItemDef }) => (
+    <g key={`${roomId}-${it.id}`} data-testid="plan-other-item">
+      <g transform={`translate(${it.x} ${it.y}) rotate(${it.rotation})`}>
+        {renderItemShape(it, def, false)}
+      </g>
+      <Label at={{ x: it.x, y: it.y }} k={k} size={11} bg={THEME.surface}>{def.name}</Label>
+    </g>
+  );
 
   const renderCallout = (id: string) => {
     const p = placed.find((x) => x.it.id === id);
@@ -559,9 +585,9 @@ export function PlanEditor({ layoutId, readOnly = false }: PlanEditorProps) {
     const x = p.it.x - bw / 2, y = p.it.y - reach - bh - 10 / k;
     return (
       <g data-testid="issue-callout" pointerEvents="none">
-        <rect x={x} y={y} width={bw} height={bh} rx={6 / k} fill="#fdecea" stroke={DANGER} strokeWidth={1 / k} />
+        <rect x={x} y={y} width={bw} height={bh} rx={6 / k} fill="#2d1619" fillOpacity={0.94} stroke={DANGER} strokeWidth={1 / k} />
         {lines.map((l, i) => (
-          <text key={i} x={x + pad} y={y + pad + fs * 0.85 + i * lh} fontSize={fs} fontFamily={FONT} fontWeight={500} fill="#8f1d16">{l}</text>
+          <text key={i} x={x + pad} y={y + pad + fs * 0.85 + i * lh} fontSize={fs} fontFamily={FONT} fontWeight={500} fill="#fca5a5">{l}</text>
         ))}
       </g>
     );
@@ -665,6 +691,18 @@ export function PlanEditor({ layoutId, readOnly = false }: PlanEditorProps) {
   const linked = linkedRoom ? { r: linkedRoom, wall: link.wall } : null;
   // Plan level, a wall with a near-miss selected: "Join walls" slides it flush.
   const join = !ui.roomOpen && editable && sel?.type === 'wall' && room ? wallJoin(rooms, room.id, sel.index) : null;
+  const measureState = tool === 'measure' && (cursor || measure) ? (() => {
+    const prev = measure && !measure.b ? measure.a : null;
+    const sp = cursor ? snapPoint({ raw: cursor.p, prev, align: [...(room?.points ?? []), ...(prev ? [prev] : [])], rooms: rooms.map(snapRoom), ink: inkSnap, pxPerCm: k, free: cursor.free, innerFace: true }) : null;
+    const a = measure?.a ?? null;
+    const b = measure?.b ?? sp?.p ?? null;
+    const d = a && b ? dist(a, b) : 0;
+    const deg = a && b && d > 1e-6 ? Math.round((Math.atan2(b.y - a.y, b.x - a.x) * 180) / Math.PI) : 0;
+    const normAngle = ((deg % 180) + 180) % 180;
+    const text = a && b && d >= 0.5 ? `${formatLength(d, units)} · ${normAngle}°` : null;
+    return { sp, a, b, d, text };
+  })() : null;
+  const hasBottomHud = !readOnly && (tool === 'draw-room' || tool === 'draw-wall' || tool === 'measure' || tool === 'place-opening');
 
   return (
     <div className="pe-root">
@@ -685,7 +723,7 @@ export function PlanEditor({ layoutId, readOnly = false }: PlanEditorProps) {
               ) : (
                 <polygon key={r.id} data-chrome="" data-testid="plan-other-room" data-other-room={r.id} points={pts(r.points)}
                   fill={contrast ? ACCENT : FLOOR_FILL[r.floor] ?? FLOOR_FILL.wood} fillOpacity={contrast ? 0.25 : 0.6} stroke="none" style={editable ? { cursor: 'pointer' } : undefined}>
-                  <title>{`${r.name}: click to open this room`}</title>
+                  <title>{`${r.name}: Click to select · double-click to open`}</title>
                 </polygon>
               )
             ))}
@@ -719,7 +757,7 @@ export function PlanEditor({ layoutId, readOnly = false }: PlanEditorProps) {
                     </g>
                   )}
                   {editable && selected && ([['a', fw.a], ['b', fw.b]] as const).map(([end, q]) => (
-                    <circle key={end} data-testid="free-wall-handle" data-free-wall={fw.id} data-end={end} cx={q.x} cy={q.y} r={6 / k} fill="#ffffff"
+                    <circle key={end} data-testid="free-wall-handle" data-free-wall={fw.id} data-end={end} cx={q.x} cy={q.y} r={6 / k} fill={THEME.surface}
                       stroke={ACCENT} strokeWidth={2 / k} style={{ cursor: 'grab' }}><title>Drag to resize</title></circle>
                   ))}
                 </g>
@@ -732,7 +770,7 @@ export function PlanEditor({ layoutId, readOnly = false }: PlanEditorProps) {
                 <g data-chrome="" pointerEvents="none">
                   {freeWallStart && dist(freeWallStart, sp.p) >= 2 && <>
                     <polygon points={pts(freeWallPoly(freeWallStart, sp.p, t))} fill={ACCENT} fillOpacity={0.45} stroke={ACCENT} strokeWidth={1.5 / k} />
-                    <Label at={{ x: (freeWallStart.x + sp.p.x) / 2, y: (freeWallStart.y + sp.p.y) / 2 - 14 / k }} k={k} fill={ACCENT} weight={600} bg="#ffffff">
+                    <Label at={{ x: (freeWallStart.x + sp.p.x) / 2, y: (freeWallStart.y + sp.p.y) / 2 - 14 / k }} k={k} fill={ACCENT} weight={600} bg={THEME.surface}>
                       {formatLength(dist(freeWallStart, sp.p), units)}
                     </Label>
                   </>}
@@ -741,31 +779,22 @@ export function PlanEditor({ layoutId, readOnly = false }: PlanEditorProps) {
                 </g>
               );
             })()}
-            {tool === 'measure' && (cursor || measure) && (() => {
-              const prev = measure && !measure.b ? measure.a : null;
-              const sp = cursor ? snapPoint({ raw: cursor.p, prev, align: [...(room?.points ?? []), ...(prev ? [prev] : [])], rooms: rooms.map(snapRoom), ink: inkSnap, pxPerCm: k, free: cursor.free, innerFace: true }) : null;
-              const a = measure?.a ?? null;
-              const b = measure?.b ?? sp?.p ?? null;
-              const d = a && b ? dist(a, b) : 0;
-              const deg = a && b && d > 1e-6 ? Math.round((Math.atan2(b.y - a.y, b.x - a.x) * 180) / Math.PI) : 0;
-              const normAngle = ((deg % 180) + 180) % 180;
-              return (
-                <g data-chrome="" data-testid="plan-measure" pointerEvents="none">
-                  {a && b && d >= 0.5 && (
-                    <>
-                      <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke={ACCENT} strokeWidth={1.75 / k} strokeDasharray={`${6 / k} ${4 / k}`} />
-                      <circle cx={a.x} cy={a.y} r={4 / k} fill="#ffffff" stroke={ACCENT} strokeWidth={2 / k} />
-                      <circle cx={b.x} cy={b.y} r={4 / k} fill={ACCENT} />
-                      <Label at={{ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 - 14 / k }} k={k} fill={ACCENT} weight={600} bg="#ffffff">
-                        {`${formatLength(d, units)} · ${normAngle}°`}
-                      </Label>
-                    </>
-                  )}
-                  {a && !b && <circle cx={a.x} cy={a.y} r={4 / k} fill="#ffffff" stroke={ACCENT} strokeWidth={2 / k} />}
-                  {sp && !measure?.b && <><SnapMarker hit={sp} k={k} /><circle cx={sp.p.x} cy={sp.p.y} r={3.5 / k} fill={ACCENT} /></>}
-                </g>
-              );
-            })()}
+            {measureState && (
+              <g data-chrome="" data-testid="plan-measure" pointerEvents="none">
+                {measureState.a && measureState.b && measureState.text && (
+                  <>
+                    <line x1={measureState.a.x} y1={measureState.a.y} x2={measureState.b.x} y2={measureState.b.y} stroke={ACCENT} strokeWidth={1.75 / k} strokeDasharray={`${6 / k} ${4 / k}`} />
+                    <circle cx={measureState.a.x} cy={measureState.a.y} r={4 / k} fill={THEME.surface} stroke={ACCENT} strokeWidth={2 / k} />
+                    <circle cx={measureState.b.x} cy={measureState.b.y} r={4 / k} fill={ACCENT} />
+                    <Label at={{ x: (measureState.a.x + measureState.b.x) / 2, y: (measureState.a.y + measureState.b.y) / 2 - 14 / k }} k={k} fill={ACCENT} weight={600} bg={THEME.surface}>
+                      {measureState.text}
+                    </Label>
+                  </>
+                )}
+                {measureState.a && !measureState.b && <circle cx={measureState.a.x} cy={measureState.a.y} r={4 / k} fill={THEME.surface} stroke={ACCENT} strokeWidth={2 / k} />}
+                {measureState.sp && !measure?.b && <><SnapMarker hit={measureState.sp} k={k} /><circle cx={measureState.sp.p.x} cy={measureState.sp.p.y} r={3.5 / k} fill={ACCENT} /></>}
+              </g>
+            )}
             {nearMisses.map((m, i) => (
               <polygon key={i} data-chrome="" data-testid="plan-wall-gap" data-kind={m.kind} data-index={i} points={pts([m.from.a, m.from.b, m.to.b, m.to.a])}
                 fill={THEME.warning} fillOpacity={0.45} stroke={THEME.warning} strokeWidth={2 / k} strokeLinejoin="round"
@@ -797,10 +826,16 @@ export function PlanEditor({ layoutId, readOnly = false }: PlanEditorProps) {
               if (!o) return null;
               const g = getOpeningGeometry(room.points, o);
               return ([['a', g.a], ['b', g.b]] as const).map(([end, q]) => (
-                <circle key={end} data-testid="opening-handle" data-opening={o.id} data-end={end} cx={q.x} cy={q.y} r={6 / k} fill="#ffffff"
+                <circle key={end} data-testid="opening-handle" data-opening={o.id} data-end={end} cx={q.x} cy={q.y} r={6 / k} fill={THEME.surface}
                   stroke={ACCENT} strokeWidth={2 / k} style={{ cursor: 'grab' }}><title>Drag to resize</title></circle>
               ));
             })()}
+            {otherPlaced.length > 0 && (
+              <g data-chrome="" data-testid="plan-other-items" pointerEvents="none" opacity={ui.roomOpen ? 0.35 : 0.92}>
+                {otherFlats.map(renderOtherItem)}
+                {otherSolids.map(renderOtherItem)}
+              </g>
+            )}
             {flats.map(renderItem)}
             {ui.showClearances && room && (
               <g pointerEvents="none" strokeDasharray={`${5 / k} ${4 / k}`} strokeWidth={1.25 / k}>
@@ -810,7 +845,7 @@ export function PlanEditor({ layoutId, readOnly = false }: PlanEditorProps) {
                 {room.openings.map((o) => {
                   const swing = o.kind === 'door' ? doorSwingPolygon(room.points, o) : null;
                   const poly = swing && clipToConvex(room.points, swing);
-                  return poly && poly.length > 0 && <polygon key={o.id} points={pts(poly)} fill="#f2b880" fillOpacity={0.14} stroke="#c98a12" strokeOpacity={0.7} />;
+                  return poly && poly.length > 0 && <polygon key={o.id} points={pts(poly)} fill={THEME.warning} fillOpacity={0.14} stroke={THEME.warning} strokeOpacity={0.75} />;
                 })}
               </g>
             )}
@@ -836,7 +871,7 @@ export function PlanEditor({ layoutId, readOnly = false }: PlanEditorProps) {
                   <g key={m.side}>
                     <line x1={m.from.x} y1={m.from.y} x2={m.to.x} y2={m.to.y} stroke={GUIDE} strokeWidth={1.25 / k} />
                     <circle cx={m.to.x} cy={m.to.y} r={2.5 / k} fill={GUIDE} />
-                    <Label at={{ x: (m.from.x + m.to.x) / 2, y: (m.from.y + m.to.y) / 2 }} k={k} size={11} weight={600} fill={GUIDE} bg="#ffffff">{formatLength(m.distance, units)}</Label>
+                    <Label at={{ x: (m.from.x + m.to.x) / 2, y: (m.from.y + m.to.y) / 2 }} k={k} size={11} weight={600} fill={GUIDE} bg={THEME.surface}>{formatLength(m.distance, units)}</Label>
                   </g>
                 ))}
                 <Label at={{ x: dragged.it.x, y: dragged.it.y + 18 / k }} k={k} size={11} bg={THEME.surface}>
@@ -852,7 +887,7 @@ export function PlanEditor({ layoutId, readOnly = false }: PlanEditorProps) {
                   const on = (sel?.type === 'corner' && sel.index === i) || i === wallEnd;
                   return (
                     <circle key={i} data-testid="plan-corner" data-index={i} data-on={on ? 'true' : undefined} className="pe-corner" cx={p.x} cy={p.y}
-                      r={(on || i === wallStart ? 6.5 : 5) / k} fill={on ? ACCENT : '#ffffff'} stroke={ACCENT} strokeWidth={1.5 / k} style={{ cursor: 'move' }}>
+                      r={(on || i === wallStart ? 6.5 : 5) / k} fill={on ? ACCENT : THEME.surface} stroke={ACCENT} strokeWidth={1.5 / k} style={{ cursor: 'move' }}>
                       <title>Drag to move corner</title>
                     </circle>
                   );
@@ -869,6 +904,32 @@ export function PlanEditor({ layoutId, readOnly = false }: PlanEditorProps) {
         )}
       </svg>
       {draw.aids}
+      {!readOnly && tool === 'draw-wall' && (
+        <ToolHud
+          hint={freeWallStart ? 'Click end point · Esc to cancel' : 'Click start point · Esc to cancel'}
+          sub="Hold Alt: no snapping"
+          onDone={() => { setFreeWallStart(null); useStore.getState().setUI({ tool: 'select' }); }}
+          doneLabel="Cancel"
+        />
+      )}
+      {!readOnly && tool === 'measure' && (
+        <ToolHud
+          hint={!measure ? 'Click start point to measure' : !measure.b ? 'Click end point' : 'Measurement'}
+          sub="Hold Alt: no snapping · Esc to clear/exit"
+          value={measureState?.text}
+          onClear={measure ? () => setMeasure(null) : undefined}
+          onDone={() => { setMeasure(null); useStore.getState().setUI({ tool: 'select' }); }}
+          doneLabel="Done"
+        />
+      )}
+      {!readOnly && tool === 'place-opening' && (
+        <ToolHud
+          hint={`Click a wall to place ${OPENING_LABEL[ui.openingKind]}`}
+          sub="Esc to cancel"
+          onDone={() => useStore.getState().setUI({ tool: 'select' })}
+          doneLabel="Cancel"
+        />
+      )}
       {!ui.roomOpen && !readOnly && tool === 'select' && !draw.naming && room && room.points.length >= 3 && (() => {
         const c = polygonCentroid(room.points);
         return (
@@ -888,7 +949,7 @@ export function PlanEditor({ layoutId, readOnly = false }: PlanEditorProps) {
         );
       })()}
       {(nearMisses.length > 0 || linked) && (
-        <div className={`pe-legend app-float${tool === 'draw-room' ? ' pe-legend-up' : ''}`} data-testid="plan-legend">
+        <div className={`pe-legend app-float${hasBottomHud ? ' pe-legend-up' : ''}`} data-testid="plan-legend">
           {linked && <span><i className="ok" />Attached</span>}
           {nearMisses.length > 0 && <span><i className="warn" />Not joined — click to fix</span>}
         </div>

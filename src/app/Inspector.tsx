@@ -1,7 +1,7 @@
-import { ChevronRight, CircleCheck, Copy, DoorOpen, Move, RotateCw, Scissors, SquareDashed, SquareSplitHorizontal, Sofa, Spline, Trash, TriangleAlert } from 'lucide-react';
+import { AppWindow, ChevronRight, CircleCheck, Copy, Crosshair, DoorOpen, Move, RotateCcw, RotateCw, Scissors, SquareSplitHorizontal, Sofa, Spline, Trash, TriangleAlert } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { formatArea, formatLength } from '../core/units';
-import { polygonArea, sharedStretches } from '../core/geometry';
+import { polygonArea, polygonCentroid, sharedStretches } from '../core/geometry';
 import { useActiveRoom, useGetDef, useIssues, useLayout } from '../store/selectors';
 import { useStore } from '../store/store';
 import type { Category, DoorStyle, DoorSwing, FloorMaterial, FreeWall, ItemDef, Opening, OpeningKind, PartRole, PlacedItem, Room, UnitSystem } from '../types';
@@ -10,8 +10,9 @@ import { ColorPicker } from './ColorPicker';
 import { THEME } from '../theme';
 import { useMemo } from 'react';
 import { LengthInput, NumberInput, TextInput } from './inputs';
+import { getRoomIcon, type RoomIconTone } from './roomIcons';
 import { deleteCorner, normDeg } from './shortcuts';
-import { wallOutline } from '../editor2d/view';
+import { boundsOf, openingDefaults, wallOutline } from '../editor2d/view';
 import { insertCorner, MIN_OPENING, OPENING_WIDTH, openGaps, openingsClash, setWallLength, toggleOpenWall, WALL_MARGIN, wallJoin } from '../editor2d/wallEdit';
 
 const s = useStore.getState;
@@ -24,7 +25,19 @@ const wallLength = (room: Room, wall: number) => {
   return a && b ? Math.hypot(b.x - a.x, b.y - a.y) : Infinity;
 };
 
-function Head({ kind, icon, title, sub }: { kind: string; icon: ReactNode; title: string; sub?: string | false }) {
+function Head({ kind, icon, title, sub, tone }: { kind: string; icon: ReactNode; title: string; sub?: string | false; tone?: RoomIconTone }) {
+  if (tone) {
+    return (
+      <div className="app-insp-head app-insp-head-room">
+        <span className="app-room-tile" data-tone={tone} aria-hidden>{icon}</span>
+        <div className="app-insp-head-text">
+          <div className="app-insp-kind">{kind}</div>
+          <h2>{title}</h2>
+          {sub && <p className="app-muted">{sub}</p>}
+        </div>
+      </div>
+    );
+  }
   return (
     <div className="app-insp-head">
       <div className="app-insp-kind">{icon}{kind}</div>
@@ -78,7 +91,7 @@ function ColorSection({ item, def }: { item: PlacedItem; def: ItemDef }) {
   );
 }
 
-function ItemPanel({ item, units }: { item: PlacedItem; units: UnitSystem }) {
+function ItemPanel({ item, room, units }: { item: PlacedItem; room: Room; units: UnitSystem }) {
   const def = useGetDef()(item.defId);
   const issues = useIssues().filter((i) => i.itemIds.includes(item.id));
   const update = (patch: Partial<PlacedItem>) => s().updateItem(item.id, patch);
@@ -101,7 +114,9 @@ function ItemPanel({ item, units }: { item: PlacedItem; units: UnitSystem }) {
       </Section>
       <Section title="Actions">
         <div className="app-actions">
-          <button className="btn" data-testid="item-rotate" title="Rotate 90° (R rotates 15°)" onClick={() => update({ rotation: normDeg(item.rotation + 90) })}><RotateCw size={15} /> Rotate 90°</button>
+          <button className="btn" data-testid="item-rotate-ccw" title="Rotate 90° counter-clockwise (Shift+R rotates 15°)" onClick={() => update({ rotation: normDeg(item.rotation - 90) })}><RotateCcw size={15} /> 90°</button>
+          <button className="btn" data-testid="item-rotate" title="Rotate 90° clockwise (R rotates 15°)" onClick={() => update({ rotation: normDeg(item.rotation + 90) })}><RotateCw size={15} /> 90°</button>
+          <button className="btn" data-testid="item-center" title="Move to center of room" onClick={() => update(polygonCentroid(room.points))}><Crosshair size={15} /> Center</button>
           <button className="btn" data-testid="item-duplicate" title="Duplicate (Ctrl+D)" onClick={() => s().duplicateItem(item.id)}><Copy size={15} /> Duplicate</button>
           <button className="btn danger" data-testid="item-delete" title="Delete (Del)" onClick={() => { s().deleteItem(item.id); s().select(null); }}><Trash size={15} /> Delete</button>
         </div>
@@ -196,6 +211,16 @@ function WallPanel({ room, index, units }: { room: Room; index: number; units: U
   const sharedWith = [...new Set(sharedStretches(rooms.map((r) => ({ inner: r.points, outer: wallOutline(r.points, r.wallThickness) })))
     .flatMap((st) => (st.owner.room === ri && st.owner.wall === index ? [st.other.room] : st.other.room === ri && st.other.wall === index ? [st.owner.room] : []))
     .map((i) => rooms[i].name))];
+  const quickAddKinds: [OpeningKind, ReactNode, string][] = [
+    ['door', <DoorOpen size={14} />, 'Door'],
+    ['window', <AppWindow size={14} />, 'Window'],
+    ['open', <SquareSplitHorizontal size={14} />, 'Opening'],
+  ];
+  const quickCandidate = (kind: OpeningKind) => {
+    const d = openingDefaults(kind);
+    const maxW = Math.max(MIN_OPENING, len - (kind === 'open' ? 0 : WALL_MARGIN));
+    return { kind, wall: index, offset: len / 2, ...d, width: Math.min(d.width, maxW) };
+  };
   return (
     <>
       <Head kind="Wall" icon={<Spline size={13} />} title={`Wall ${index + 1}`} sub={room.name} />
@@ -204,6 +229,21 @@ function WallPanel({ room, index, units }: { room: Room; index: number; units: U
       <LengthInput label="Length" value={len} units={units} range={[10, MAX_COORD]} testId="wall-length"
         onCommit={(l) => s().updateRoom(room.id, { points: setWallLength(room.points, index, l) })} />
       <p className="app-muted">Typing a length moves the corner at the wall’s end (highlighted, corner {end + 1}) along the wall; a square room stays square.</p>
+      </Section>
+      <Section title="Quick add">
+        <div className="app-actions">
+          {quickAddKinds.map(([kind, icon, label]) => {
+            const cand = quickCandidate(kind);
+            const disabled = !(len >= MIN_OPENING) || openingsClash(room.openings, cand);
+            return (
+              <button key={kind} className="btn" data-testid={`wall-add-${kind}`} disabled={disabled}
+                title={disabled ? 'Remove conflicting opening on this wall first' : `Add a centered ${label.toLowerCase()} on this wall`}
+                onClick={() => { const id = s().addOpening(cand); s().select({ type: 'opening', id }); }}>
+                {icon} {label}
+              </button>
+            );
+          })}
+        </div>
       </Section>
       {join && (
         <Section title="Neighbour">
@@ -259,9 +299,13 @@ function RoomPanel({ room, units }: { room: Room; units: UnitSystem }) {
   const update = (patch: Parameters<ReturnType<typeof s>['updateRoom']>[1]) => s().updateRoom(room.id, patch);
   const naming = useStore((st) => st.ui.namingRoomId === room.id); // named in the popover on the plan meanwhile
   const planLevel = useStore((st) => !st.ui.roomOpen);
+  const perimeter = room.points.reduce((sum, _, i) => sum + wallLength(room, i), 0);
+  const bounds = boundsOf(room.points);
+  const sizeText = bounds ? `${formatLength(bounds.maxX - bounds.minX, units)} × ${formatLength(bounds.maxY - bounds.minY, units)}` : '—';
+  const { Icon: RoomIcon, tone } = getRoomIcon(room.name);
   return (
     <>
-      <Head kind="Room" icon={<SquareDashed size={13} />} title={room.name} sub={`${formatArea(polygonArea(room.points), units)} · ${room.points.length} walls`} />
+      <Head kind="Room" icon={<RoomIcon size={16} />} tone={tone} title={room.name} sub={`${formatArea(polygonArea(room.points), units)} · ${room.points.length} walls`} />
       {planLevel && (
         <button type="button" className="btn primary app-open-room" data-testid="inspector-open-room" onClick={() => s().enterRoom(room.id)}>
           Open room<ChevronRight size={15} aria-hidden />
@@ -282,7 +326,16 @@ function RoomPanel({ room, units }: { room: Room; units: UnitSystem }) {
           </select>
         </label>
       </div>
-      <p className="app-stat">Floor area <strong data-testid="floor-area">{formatArea(polygonArea(room.points), units)}</strong></p>
+      <div className="app-stat-grid">
+        <div className="app-stat-card">
+          <span className="app-stat-label">Perimeter</span>
+          <strong className="app-stat-value" data-testid="room-perimeter">{formatLength(perimeter, units)}</strong>
+        </div>
+        <div className="app-stat-card">
+          <span className="app-stat-label">Size</span>
+          <strong className="app-stat-value" data-testid="room-size">{sizeText}</strong>
+        </div>
+      </div>
       </Section>
       <Section title="Fit check">
       {issues.length ? (
@@ -316,7 +369,7 @@ export function Inspector() {
     const item = sel?.type === 'item' ? layout?.items.find((i) => i.id === sel.id) : undefined;
     const opening = sel?.type === 'opening' ? room.openings.find((o) => o.id === sel.id) : undefined;
     const freeWall = sel?.type === 'free-wall' ? room.walls?.find((w) => w.id === sel.id) : undefined;
-    if (item) body = <ItemPanel key={item.id} item={item} units={units} />;
+    if (item) body = <ItemPanel key={item.id} item={item} room={room} units={units} />;
     else if (opening) body = <OpeningPanel key={opening.id} opening={opening} room={room} units={units} />;
     else if (freeWall) body = <FreeWallPanel key={freeWall.id} wall={freeWall} room={room} units={units} />;
     else if (sel?.type === 'corner' && room.points[sel.index]) {

@@ -14,6 +14,8 @@ vi.mock('../core/geometry', async (importOriginal) => ({
 }));
 
 const { splitWall, buildWalls, wallFacesAway, planToWorld, itemRotationY, isPatioRoom, isClosetRoom, isExteriorOpen, ceilingLightPositions } = await import('./sceneMath');
+const { sharedWallCuts } = await import('./walk');
+const { wallOutline } = await import('../editor2d/view');
 const { generateFoliageLayout } = await import('./Environment');
 
 const area = (ps: { u0: number; u1: number; y0: number; y1: number }[]) =>
@@ -152,5 +154,39 @@ describe('patio & realism helpers', () => {
         item.z >= box.maxZ + 2.5;
       expect(outside).toBe(true);
     }
+  });
+});
+
+describe('sharedWallCuts on 45° chamfered shared wall', () => {
+  it('marks full and produces 0 residual wall pieces or corner wedges on the neighbour room', () => {
+    // Owner room with a 45° chamfer on wall 1: (300,0) → (400,100), wallThickness = 10 cm.
+    // Its mitered outer face extends ~4.14 cm past each end of the inner chamfer.
+    const owner = {
+      points: [
+        { x: 0, y: 0 }, { x: 300, y: 0 }, { x: 400, y: 100 }, { x: 400, y: 300 }, { x: 0, y: 300 },
+      ] as Vec2[],
+      openings: [] as Opening[],
+      wallThickness: 10,
+      ceilingHeight: 250,
+    };
+    const outer = wallOutline(owner.points, owner.wallThickness);
+    const a = outer[1], b = outer[2];
+    // Neighbour room lies flush along owner's full mitered 45° outer face (wall 3: b → a).
+    const other = {
+      points: [a, { x: 520, y: a.y }, { x: 520, y: b.y }, b] as Vec2[],
+      openings: [] as Opening[],
+      wallThickness: 10,
+      ceilingHeight: 250,
+    };
+
+    const cuts = sharedWallCuts([owner, other]);
+    expect(cuts[0].shared.has(1)).toBe(true);
+    expect(cuts[1].full.has(3)).toBe(true);
+
+    const otherWalls = buildWalls(other, cuts[1].cuts, cuts[1].full);
+    const sharedWall = otherWalls[3];
+    expect(sharedWall.pieces).toEqual([]);
+    expect(sharedWall.ext0).toBe(0);
+    expect(sharedWall.ext1).toBe(0);
   });
 });

@@ -63,7 +63,7 @@ export const SHORTCUTS: Shortcut[] = [
     run: (s) => s.redo(),
   },
   {
-    keys: 'Delete / Backspace', label: 'Delete the selected item, opening or corner',
+    keys: 'Delete / Backspace', label: 'Delete the selected item, opening, interior wall or corner',
     match: (e) => !mod(e) && (e.key === 'Delete' || e.key === 'Backspace'),
     // The draw-room tool uses Backspace to undo the last point.
     run: (s) => s.ui.tool !== 'draw-room' && deleteSelection(s),
@@ -123,6 +123,8 @@ export const MOUSE_GESTURES: [string, string][] = [
   ['Draw room: click', 'Add a corner: snaps to right angles, other rooms, alignment guides and the plan’s walls (Alt or Shift: no snapping)'],
   ['Draw room: click the green circle / Enter', 'Finish the room'],
   ['Draw room: Backspace / Esc', 'Undo the last point / drop the outline (with none: stop drawing rooms)'],
+  ['Measure (M): click two points', 'Measure distance on the plan (click again for a new span; Esc to clear/exit)'],
+  ['Draw interior wall: click start and end', 'Place a freestanding partition wall inside a room (drag to move or resize ends)'],
   ['Click a wall', 'Select it: type its exact length, split it, or open it (no wall) in the inspector'],
   ['Drag a corner', 'Reshape the room (snaps like drawing; Alt or Shift: no snapping)'],
   ['Floor plan: click / double-click a room (or its row)', 'Click to highlight it; double-click or click Open to go inside and furnish it'],

@@ -1,0 +1,150 @@
+/* ───────── Top-bar navigation, split-pill switchers & plan thumbnails ───────── */
+
+.app-toolbar .app-tb-left {
+  overflow: visible;
+}
+
+.app-toolbar .app-plan-name {
+  max-width: 180px;
+}
+
+.app-mark-btn {
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  transition: filter 140ms ease, transform 120ms ease, box-shadow 140ms ease;
+}
+.app-mark-btn:hover {
+  filter: brightness(1.1);
+}
+.app-mark-btn:active {
+  transform: scale(0.95);
+}
+.app-mark-btn:focus-visible {
+  outline: none;
+  box-shadow: var(--focus);
+}
+
+.app-nav-back {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  color: var(--text-3);
+  border-radius: var(--r-sm);
+}
+.app-nav-back:hover:not(:disabled) {
+  color: var(--text);
+}
+
+.app-crumb-group {
+  display: inline-flex;
+  align-items: center;
+  border-radius: var(--r-sm);
+  min-width: 0;
+  transition: background-color 140ms ease;
+}
+.app-crumb-group:hover {
+  background: rgba(255, 255, 255, 0.04);
+}
+.app-crumb-group > .app-crumb {
+  padding-right: 6px;
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+.app-crumb-group.is-parent .app-plan-name {
+  color: var(--text-2);
+  font-weight: 500;
+}
+.app-crumb-group.is-parent:hover .app-plan-name {
+  color: var(--text);
+}
+
+.app-crumb-chevron {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: var(--ctl-h);
+  padding: 0;
+  border: 0;
+  border-radius: 0 var(--r-sm) var(--r-sm) 0;
+  background: none;
+  color: var(--text-3);
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+.app-crumb-chevron:hover,
+.app-crumb-chevron.active {
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text);
+}
+.app-crumb-chevron:focus-visible {
+  outline: none;
+  box-shadow: var(--focus);
+}
+
+/* Switcher popover list & mini plan thumbnails */
+.app-switcher-list {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  max-height: 280px;
+  overflow-y: auto;
+}
+
+.app-switcher-row {
+  min-width: 248px;
+  padding: 6px var(--sp-2);
+  gap: 10px;
+}
+.app-switcher-row.active {
+  background: rgba(91, 140, 255, 0.12);
+}
+.app-switcher-row.active:hover,
+.app-switcher-row.active:focus-visible {
+  background: rgba(91, 140, 255, 0.18);
+}
+
+.app-menu-item.app-switcher-row > .app-plan-thumb:first-of-type,
+.app-plan-thumb {
+  flex: 0 0 24px;
+  width: 24px;
+  height: 24px;
+  border-radius: 5px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  overflow: hidden;
+  color: var(--text-3);
+}
+.app-plan-thumb img {
+  width: 20px;
+  height: 20px;
+  object-fit: contain;
+  display: block;
+}
+
+.app-switcher-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.app-switcher-name {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Slimmer layouts tab strip inside a room */
+.app-center .app-layouts {
+  height: 36px;
+}

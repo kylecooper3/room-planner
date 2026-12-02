@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import type { Category, ClearanceZone, ItemDef, Opening, PlacedItem, Room, Vec2 } from '../types';
+import type { Category, ClearanceZone, FreeWall, ItemDef, Opening, PlacedItem, Room, Vec2 } from '../types';
 import { findIssues } from './collision';
 import { rectRoomPoints } from './geometry';
 
@@ -101,6 +101,80 @@ describe('issues', () => {
   });
   test('missing defs are skipped', () => {
     expect(issues([it('nope', -500, -500)])).toEqual([]);
+  });
+});
+
+describe('freestanding interior walls', () => {
+  const withWalls = (walls: FreeWall[], r = room(rectRoomPoints(400, 365.76))): Room => ({ ...r, walls });
+  const stub: FreeWall = { id: 'w1', a: { x: 150, y: 0 }, b: { x: 150, y: 200 } }; // thickness defaults to room.wallThickness (10 cm): x in [145, 155]
+
+  test('item crossing an interior wall is flagged, flush against it is clear', () => {
+    const r = withWalls([stub]);
+    const crossing = it('sofa', 150, 100);
+    expect(issues([crossing], r)).toEqual([
+      { id: `outside-room:${crossing.id}`, kind: 'outside-room', itemIds: [crossing.id], message: 'Sofa crosses an interior wall' },
+    ]);
+    // Flush to the right face of the interior wall (x = 155): dresser width 100 → centre at x = 205
+    expect(issues([it('dresser', 205, 100)], r)).toEqual([]);
+  });
+
+  test('non-walkway clearance hitting an interior wall is flagged, walkway is exempt', () => {
+    const r = withWalls([stub]);
+    // Dresser (100×50) rotated 90° CW: front faces -x, back at x=195+25=220, front at x=170, drawer pull-out reaches x=120 → crosses x=150 wall
+    const dresser = it('dresser', 195, 100, 90);
+    const res = issues([dresser], r);
+    expect(res).toHaveLength(1);
+    expect(res[0]).toMatchObject({
+      id: `clearance-blocked:${dresser.id}:wall`,
+      kind: 'clearance-blocked',
+      itemIds: [dresser.id],
+      message: "Dresser's drawer pull-out hits an interior wall",
+    });
+    expect(res[0].zone).toHaveLength(4);
+
+    // Bed flush to the interior wall on its right (x = 155): walkway clearance crosses wall but is exempt
+    expect(issues([it('bed', 155 + 76.2, 101.6)], r)).toEqual([]);
+  });
+
+  test('respects custom FreeWall thickness', () => {
+    // 40 cm thick wall centred at x = 150 → spans x in [130, 170]
+    const thick: FreeWall = { id: 'w2', a: { x: 150, y: 0 }, b: { x: 150, y: 200 }, thickness: 40 };
+    const dresser = it('dresser', 210, 100); // spans x in [160, 260] → overlaps [130, 170]
+    expect(issues([dresser], withWalls([thick]))[0]).toMatchObject({
+      kind: 'outside-room',
+      message: 'Dresser crosses an interior wall',
+    });
+  });
+});
+
+describe('neighbouring room outward door swings', () => {
+  // Room A: x in [0, 300], y in [0, 300]; Room B (east neighbour): x in [310, 610], y in [0, 300]
+  const roomA: Room = { ...room(rectRoomPoints(300, 300)), id: 'roomA', name: 'A' };
+  const ptsB: Vec2[] = [{ x: 310, y: 0 }, { x: 610, y: 0 }, { x: 610, y: 300 }, { x: 310, y: 300 }];
+  // Wall 3 of Room B runs from (310, 300) to (310, 0); outward normal points -x into Room A
+  const makeRoomB = (side: 'in' | 'out'): Room => ({
+    ...room(ptsB, [{ id: 'doorB', kind: 'door', wall: 3, offset: 150, width: 80, height: 200, sill: 0, swing: { hinge: 'start', side } }]),
+    id: 'roomB', name: 'B',
+  });
+
+  test('flags solid items in a neighbouring room outward door swing when allRooms is passed', () => {
+    const roomB = makeRoomB('out');
+    // Door is on x=310 from y=110 to y=190, swings -x by 80 cm into x in [230, 310], y in [110, 190]
+    const blocker = it('dresser', 250, 150);
+    const res = findIssues(roomA, { id: 'l', name: 'L', items: [blocker] }, getDef, [roomA, roomB]);
+    expect(res).toHaveLength(1);
+    expect(res[0]).toMatchObject({
+      kind: 'door-swing-blocked',
+      itemIds: [blocker.id],
+      openingId: 'doorB',
+      message: 'Dresser blocks the door swing',
+    });
+    expect(res[0].zone!.length).toBeGreaterThan(8);
+
+    // Clear item is fine, rugs are ignored, and neighbour inward doors are ignored
+    expect(findIssues(roomA, { id: 'l', name: 'L', items: [it('dresser', 100, 150)] }, getDef, [roomA, roomB])).toEqual([]);
+    expect(findIssues(roomA, { id: 'l', name: 'L', items: [it('rug', 200, 150)] }, getDef, [roomA, roomB])).toEqual([]);
+    expect(findIssues(roomA, { id: 'l', name: 'L', items: [blocker] }, getDef, [roomA, makeRoomB('in')])).toEqual([]);
   });
 });
 

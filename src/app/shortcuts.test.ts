@@ -1,11 +1,11 @@
 import { describe, expect, test, vi } from 'vitest';
 import { defaultUI, emptyProject } from '../store/store';
 import type { AppState, Room, UIState } from '../types';
-import { handleShortcut, type KeyInput } from './shortcuts';
+import { handleShortcut, MOUSE_GESTURES, SHORTCUTS, type KeyInput } from './shortcuts';
 
 const ACTIONS = [
   'newProject', 'loadDemo', 'replaceProject', 'setUnits', 'setProjectName', 'addRoom', 'updateRoom', 'deleteRoom', 'setActiveRoom',
-  'addOpening', 'updateOpening', 'deleteOpening', 'addLayout', 'duplicateLayout', 'renameLayout', 'deleteLayout',
+  'addOpening', 'updateOpening', 'deleteOpening', 'deleteFreeWall', 'addLayout', 'duplicateLayout', 'renameLayout', 'deleteLayout',
   'setActiveLayout', 'placeItem', 'updateItem', 'deleteItem', 'duplicateItem', 'saveDef', 'deleteDef', 'setUnderlay',
   'updateUnderlay', 'undo', 'redo', 'beginBatch', 'endBatch', 'setUI', 'select', 'leaveRoom',
 ] as const;
@@ -65,13 +65,25 @@ describe('handleShortcut', () => {
     expect(fns.deleteItem).toHaveBeenCalledWith('i1');
   });
 
-  test('delete opening and corner', () => {
+  test('delete opening, interior wall and corner', () => {
     const a = mockState({ selection: { type: 'opening', id: 'o1' } });
     handleShortcut(key('Backspace'), a.state);
     expect(a.fns.deleteOpening).toHaveBeenCalledWith('o1');
+    const fw = mockState({ selection: { type: 'free-wall', id: 'fw1' } });
+    handleShortcut(key('Delete'), fw.state);
+    expect(fw.fns.deleteFreeWall).toHaveBeenCalledWith('fw1');
+    expect(fw.fns.select).toHaveBeenCalledWith(null);
     const b = mockState({ selection: { type: 'corner', index: 1 } });
     handleShortcut(key('Delete'), b.state);
     expect(b.fns.updateRoom).toHaveBeenCalledWith('r1', { points: [room.points[0], room.points[2], room.points[3]] });
+  });
+
+  test('help tables document interior walls and measure tool', () => {
+    const del = SHORTCUTS.find((s) => s.keys.includes('Delete'));
+    expect(del?.label.toLowerCase()).toContain('interior wall');
+    const gestures = MOUSE_GESTURES.map(([g]) => g.toLowerCase());
+    expect(gestures.some((g) => g.includes('measure'))).toBe(true);
+    expect(gestures.some((g) => g.includes('interior wall'))).toBe(true);
   });
 
   test('Delete on a selected wall does nothing', () => {

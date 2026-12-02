@@ -1,6 +1,6 @@
 import {
-  AppWindow, Archive, Armchair, Bath, Bed, Box, Camera, ChevronDown, ChevronRight, CookingPot, DoorOpen, Heater, LampDesk, LampFloor, Pencil, Plug, Plus,
-  RectangleHorizontal, Rows3, Search, ShelvingUnit, SlidersHorizontal, Sofa, SquareDashed, SquareSplitHorizontal, Sprout, Trash, Tv, Utensils, WashingMachine,
+  AppWindow, Archive, Armchair, ArrowLeft, Bath, Bed, Box, Camera, ChevronDown, ChevronRight, CookingPot, DoorOpen, Heater, LampDesk, LampFloor, Pencil, Plug, Plus,
+  RectangleHorizontal, Rows3, Search, ShelvingUnit, SlidersHorizontal, Sofa, SquareSplitHorizontal, Sprout, Trash, Tv, Utensils, WashingMachine,
 } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useState } from 'react';
@@ -10,11 +10,12 @@ import { PRESETS } from '../models/presets';
 import { useBlobUrl } from '../store/blobs';
 import { deleteDefEverywhere } from '../store/floorPlans';
 import { useStore } from '../store/store';
-import type { Category, ItemDef, OpeningKind, UnitSystem } from '../types';
-import { attempt } from './feedback';
+import type { Category, ItemDef, OpeningKind, Room, UnitSystem } from '../types';
+import { attempt, say } from './feedback';
 import { ConfirmDialog } from './ConfirmDialog';
 import { RenameInput } from './inputs';
 import { Menu, MenuItem } from './Menu';
+import { getRoomIcon } from './roomIcons';
 import { startOptions } from './WelcomeCard';
 
 const CATEGORY_ICON: Record<Category, typeof Bed> = {
@@ -37,17 +38,35 @@ const CATEGORY_LABEL: Record<string, string> = {
   kitchen: 'Kitchen', bathroom: 'Bathroom', laundry: 'Laundry', box: 'Other',
 };
 
-function groupPresets(query: string) {
+const ROOM_FILTERS: { id: string; label: string; cats?: string[] }[] = [
+  { id: 'all', label: 'All' },
+  { id: 'fixtures', label: 'Fixtures', cats: [] },
+  { id: 'living', label: 'Living', cats: ['sofa', 'armchair', 'tv', 'table', 'shelf', 'rug'] },
+  { id: 'bedroom', label: 'Bedroom', cats: ['bed', 'nightstand', 'dresser', 'desk', 'chair'] },
+  { id: 'dining', label: 'Dining', cats: ['table', 'chair'] },
+  { id: 'kitchen', label: 'Kitchen', cats: ['kitchen'] },
+  { id: 'bath', label: 'Bath & Laundry', cats: ['bathroom', 'laundry'] },
+  { id: 'decor', label: 'Decor', cats: ['lamp', 'rug', 'plant', 'box'] },
+];
+
+function groupPresets(query: string, allowedCats?: string[]) {
   const q = query.trim().toLowerCase();
   const groups = new Map<string, ItemDef[]>();
   for (const def of PRESETS) {
     const cat = category(def);
+    if (allowedCats && !allowedCats.includes(cat)) continue;
     if (q && !def.name.toLowerCase().includes(q) && !cat.includes(q) && !(CATEGORY_LABEL[cat] ?? '').toLowerCase().includes(q)) continue;
     groups.set(cat, [...(groups.get(cat) ?? []), def]);
   }
   return [...groups];
 }
 const s = useStore.getState;
+
+const roomItemCount = (room: Room) => {
+  const layout = room.layouts.find((l) => l.id === room.activeLayoutId) ?? room.layouts[0];
+  return layout?.items.length ?? 0;
+};
+const formatItemCount = (count: number) => (count === 0 ? 'Empty' : count === 1 ? '1 item' : `${count} items`);
 
 /** Plan level: the floor plan's rooms. Click one to highlight, double-click or Open to enter; rename, delete, add. */
 function RoomsSection() {
@@ -59,16 +78,20 @@ function RoomsSection() {
   const [deletingRoom, setDeletingRoom] = useState<{ id: string; name: string } | null>(null);
   const naming = useStore((st) => st.ui.namingRoomId !== null); // one naming at a time: the popover on the plan
   const totalAreaCm2 = rooms.reduce((sum, r) => sum + polygonArea(r.points), 0);
+  const activeRoom = rooms.find((r) => r.id === activeId) ?? null;
   return (
     <section className="app-rooms" aria-label="Rooms">
-      <div className="app-section-head">
-        <h2 className="app-heading">Rooms</h2>
+      <div className="app-section-head app-rooms-head">
+        <div className="app-rooms-head-title">
+          <h2 className="app-heading">Rooms</h2>
+          <span className="app-count-pill">{rooms.length}</span>
+        </div>
         {rooms.length > 0 && (
           <span className="app-section-meta" data-testid="rooms-total-area" title="Total floor area of all rooms">
             {formatArea(totalAreaCm2, units)}
           </span>
         )}
-        <Menu label={<Plus size={16} />} title="Add a room" ariaLabel="Add room" testId="new-room" className="btn ghost icon app-small" place="right">
+        <Menu label={<><Plus size={14} aria-hidden /> Add</>} title="Add a room" ariaLabel="Add room" testId="new-room" className="btn app-small app-add-room-btn" place="right">
           {startOptions(view).map((o) => (
             <MenuItem key={o.id} icon={o.icon} label={o.label} hint={o.hint} testId={`new-room-${o.id}`} onClick={o.run} />
           ))}
@@ -76,29 +99,58 @@ function RoomsSection() {
       </div>
       {rooms.length === 0 && <p className="app-muted app-rooms-empty">No rooms yet — add one to start.</p>}
       <ul className="app-rooms-list" data-testid="rooms-list">
-        {rooms.map((r) => (
-          <li key={r.id} className={`app-room-row${r.id === activeId ? ' active' : ''}`} data-testid="room-row" data-room-id={r.id}>
-            {renaming === r.id ? (
-              <RenameInput label="Room name" value={r.name} onDone={(name) => { setRenaming(null); if (name) s().updateRoom(r.id, { name }); }} />
-            ) : (
-              <>
-                <button className="app-room-main" aria-current={r.id === activeId ? 'true' : undefined} title={`Select ${r.name} (double-click to open)`}
-                  onClick={() => s().focusRoom(r.id)} onDoubleClick={() => s().enterRoom(r.id)}>
-                  <Tile><SquareDashed size={15} /></Tile>
-                  <span className="app-row-name">{r.name}</span>
-                  <span className="app-row-meta">{formatArea(polygonArea(r.points), units)}</span>
-                </button>
-                <span className="app-row-actions">
-                  <button className="btn ghost app-small icon" title="Rename room" aria-label={`Rename ${r.name}`} data-testid="room-rename" disabled={naming} onClick={() => setRenaming(r.id)}><Pencil size={13} /></button>
-                  <button className="btn ghost app-small icon danger" title="Delete room" aria-label={`Delete ${r.name}`} data-testid="room-delete"
-                    onClick={() => setDeletingRoom({ id: r.id, name: r.name })}><Trash size={13} /></button>
-                  <button className="btn ghost app-small icon" title="Open room" aria-label={`Open ${r.name}`} data-testid="room-open" onClick={() => s().enterRoom(r.id)}><ChevronRight size={15} /></button>
-                </span>
-              </>
-            )}
-          </li>
-        ))}
+        {rooms.map((r) => {
+          const { Icon, tone } = getRoomIcon(r.name);
+          const count = roomItemCount(r);
+          const active = r.id === activeId;
+          return (
+            <li key={r.id} className={`app-room-row${active ? ' active' : ''}`} data-testid="room-row" data-room-id={r.id}>
+              {renaming === r.id ? (
+                <RenameInput label="Room name" value={r.name} onDone={(name) => { setRenaming(null); if (name) s().updateRoom(r.id, { name }); }} />
+              ) : (
+                <>
+                  <button
+                    className="app-room-main"
+                    aria-current={active ? 'true' : undefined}
+                    title={`Select ${r.name} (double-click to open)`}
+                    onClick={() => s().focusRoom(r.id)}
+                    onDoubleClick={() => s().enterRoom(r.id)}
+                  >
+                    <span className="app-room-tile" data-tone={tone} aria-hidden><Icon size={16} /></span>
+                    <span className="app-room-info">
+                      <span className="app-room-title">{r.name}</span>
+                      <span className="app-room-sub">{formatArea(polygonArea(r.points), units)} · {formatItemCount(count)}</span>
+                    </span>
+                  </button>
+                  <span className="app-room-hover-actions">
+                    <button className="btn ghost app-small icon" title="Rename room" aria-label={`Rename ${r.name}`} data-testid="room-rename" disabled={naming} onClick={() => setRenaming(r.id)}><Pencil size={13} /></button>
+                    <button className="btn ghost app-small icon danger" title="Delete room" aria-label={`Delete ${r.name}`} data-testid="room-delete"
+                      onClick={() => setDeletingRoom({ id: r.id, name: r.name })}><Trash size={13} /></button>
+                  </span>
+                  <button className="btn ghost app-small icon app-room-open" title={`Open ${r.name}`} aria-label={`Open ${r.name}`} data-testid="room-open" onClick={() => s().enterRoom(r.id)}>
+                    <ChevronRight size={15} />
+                  </button>
+                </>
+              )}
+            </li>
+          );
+        })}
       </ul>
+      {activeRoom && (
+        <div className="app-rooms-footer">
+          <button
+            type="button"
+            className="btn primary app-furnish-cta"
+            data-testid="furnish-active-room"
+            title={`Open ${activeRoom.name} to place furniture and fixtures`}
+            onClick={() => s().enterRoom(activeRoom.id)}
+          >
+            <Sofa size={15} aria-hidden />
+            <span className="app-furnish-cta-label">Furnish {activeRoom.name}</span>
+            <ChevronRight size={15} aria-hidden />
+          </button>
+        </div>
+      )}
       <ConfirmDialog
         open={!!deletingRoom}
         title={deletingRoom ? `Delete "${deletingRoom.name}"?` : 'Delete room?'}
@@ -116,22 +168,82 @@ function RoomsSection() {
   );
 }
 
+function RoomContextBar({ rooms, activeRoom, units }: { rooms: Room[]; activeRoom: Room | null; units: UnitSystem }) {
+  const activeIcon = activeRoom ? getRoomIcon(activeRoom.name) : null;
+  return (
+    <div className="app-room-context" data-testid="room-context-bar">
+      <button
+        type="button"
+        className="btn ghost app-small app-room-back"
+        data-testid="sidebar-back-rooms"
+        title="Back to all rooms"
+        onClick={() => s().leaveRoom()}
+      >
+        <ArrowLeft size={14} aria-hidden />
+        <span>Rooms</span>
+      </button>
+      {activeRoom && activeIcon && (
+        <Menu
+          label={(
+            <>
+              <span className="app-room-dot" data-tone={activeIcon.tone} aria-hidden><activeIcon.Icon size={13} /></span>
+              <span className="app-room-switcher-name">{activeRoom.name}</span>
+              <ChevronDown size={13} aria-hidden />
+            </>
+          )}
+          title="Switch room"
+          ariaLabel="Switch room"
+          testId="sidebar-room-switcher"
+          className="btn ghost app-small app-room-switcher-btn"
+          place="right"
+        >
+          {rooms.map((r) => {
+            const ri = getRoomIcon(r.name);
+            const current = r.id === activeRoom.id;
+            return (
+              <MenuItem
+                key={r.id}
+                icon={<span className="app-room-dot" data-tone={ri.tone} aria-hidden><ri.Icon size={14} /></span>}
+                label={r.name}
+                hint={`${formatArea(polygonArea(r.points), units)} · ${formatItemCount(roomItemCount(r))}`}
+                kbd={current ? 'Current' : undefined}
+                testId={`sidebar-switch-room-${r.id}`}
+                onClick={() => s().enterRoom(r.id)}
+              />
+            );
+          })}
+        </Menu>
+      )}
+    </div>
+  );
+}
+
 export function LibraryPanel() {
   const [tab, setTab] = useState<'furniture' | 'mine'>('furniture');
   const [query, setQuery] = useState('');
+  const [filter, setFilter] = useState<string>('all');
+  const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
   const [renaming, setRenaming] = useState<string | null>(null);
   const [deletingDef, setDeletingDef] = useState<{ id: string; name: string } | null>(null);
   const units = useStore((st) => st.project.units);
   const library = useStore((st) => st.project.library);
-  const hasRoom = useStore((st) => st.project.rooms.length > 0);
+  const rooms = useStore((st) => st.project.rooms);
+  const activeRoomId = useStore((st) => st.project.activeRoomId);
+  const hasRoom = rooms.length > 0;
+  const activeRoom = rooms.find((r) => r.id === activeRoomId) ?? null;
   const roomOpen = useStore((st) => st.ui.roomOpen);
   const noRoomHint = hasRoom ? undefined : 'Add a room first';
-  const groups = groupPresets(query);
-  const fixtures = FIXTURES.filter(([, , label]) => matches(query, label));
+  const activeFilter = ROOM_FILTERS.find((f) => f.id === filter) ?? ROOM_FILTERS[0];
+  const groups = groupPresets(query, activeFilter.cats);
+  const showFixtures = filter === 'all' || filter === 'fixtures';
+  const fixtures = showFixtures ? FIXTURES.filter(([, , label]) => matches(query, label)) : [];
+  const searching = query.trim().length > 0;
+  const place = (def: ItemDef) => { s().placeItem(def.id); say(`Added ${def.name}`); };
 
   if (!roomOpen) return <aside className="app-library" aria-label="Rooms"><RoomsSection /></aside>;
   return (
     <aside className="app-library" aria-label="Library">
+      <RoomContextBar rooms={rooms} activeRoom={activeRoom} units={units} />
       <div className="app-tabs" role="tablist">
         <button role="tab" aria-selected={tab === 'furniture'} className={tab === 'furniture' ? 'active' : ''} data-testid="tab-furniture" onClick={() => setTab('furniture')}>Furniture</button>
         <button role="tab" aria-selected={tab === 'mine'} className={tab === 'mine' ? 'active' : ''} data-testid="tab-my-stuff" onClick={() => setTab('mine')}>
@@ -142,29 +254,53 @@ export function LibraryPanel() {
 
       {tab === 'furniture' ? (
         <>
-          <label className="app-search">
+          <div className="app-search">
             <Search size={15} />
-            <input type="search" placeholder="Search furniture and fixtures" aria-label="Search furniture and fixtures" data-testid="lib-search" value={query} onChange={(e) => setQuery(e.target.value)} />
-          </label>
-          <div className="app-lib-list">
-            {fixtures.length > 0 && <FixturesSection items={fixtures} hasRoom={hasRoom} />}
-            {groups.length === 0 && fixtures.length === 0 && <p className="app-empty">Nothing matches “{query}”.</p>}
-            {groups.map(([cat, defs]) => (
-              <section key={cat}>
-                <h3 className="app-heading app-lib-cat">{CATEGORY_LABEL[cat] ?? cat}</h3>
-                {defs.map((def) => (
-                  <button
-                    key={def.id} className="app-lib-row" data-testid="lib-item" data-def-id={def.id} disabled={!hasRoom}
-                    title={noRoomHint ?? `Add ${def.name} (${sizeText(def, units)}) to the room`} onClick={() => s().placeItem(def.id)}
-                  >
-                    <DefTile def={def} />
-                    <span className="app-row-name">{def.name}</span>
-                    <span className="app-row-meta">{footprint(def, units)}</span>
-                    <span className="app-row-add" aria-hidden><Plus size={16} /></span>
-                  </button>
-                ))}
-              </section>
+            <input type="search" placeholder="Search furniture and fixtures" aria-label="Search furniture and fixtures" data-testid="lib-search"
+              style={query ? { paddingRight: 28 } : undefined} value={query} onChange={(e) => setQuery(e.target.value)} />
+            {query && (
+              <button type="button" className="btn ghost icon app-small" data-testid="lib-search-clear" aria-label="Clear search" title="Clear search"
+                style={{ position: 'absolute', right: 2, top: '50%', transform: 'translateY(-50%)', width: 24, height: 24, padding: 0 }}
+                onClick={() => setQuery('')}>
+                ×
+              </button>
+            )}
+          </div>
+          <div role="group" aria-label="Filter by room type" data-testid="lib-filters"
+            style={{ display: 'flex', gap: 4, padding: '4px var(--gutter) 6px', overflowX: 'auto', scrollbarWidth: 'none', flexShrink: 0 }}>
+            {ROOM_FILTERS.map((f) => (
+              <button key={f.id} type="button" className={`app-pill${filter === f.id ? ' active' : ''}`}
+                aria-pressed={filter === f.id} data-testid={`lib-filter-${f.id}`} onClick={() => setFilter(f.id)}>
+                {f.label}
+              </button>
             ))}
+          </div>
+          <div className="app-lib-list">
+            {fixtures.length > 0 && <FixturesSection items={fixtures} hasRoom={hasRoom} forceOpen={searching} />}
+            {groups.length === 0 && fixtures.length === 0 && <p className="app-empty">Nothing matches “{query}”.</p>}
+            {groups.map(([cat, defs]) => {
+              const open = searching || !collapsed[cat];
+              return (
+                <section key={cat}>
+                  <button type="button" className="app-heading app-lib-cat app-lib-toggle" aria-expanded={open}
+                    data-testid={`lib-cat-${cat}`} onClick={() => setCollapsed((c) => ({ ...c, [cat]: !c[cat] }))}>
+                    <span>{CATEGORY_LABEL[cat] ?? cat} <span className="app-section-meta">({defs.length})</span></span>
+                    <ChevronDown size={14} className="app-chevron" aria-hidden />
+                  </button>
+                  {open && defs.map((def) => (
+                    <button
+                      key={def.id} className="app-lib-row" data-testid="lib-item" data-def-id={def.id} disabled={!hasRoom}
+                      title={noRoomHint ?? `Add ${def.name} (${sizeText(def, units)}) to the room`} onClick={() => place(def)}
+                    >
+                      <DefTile def={def} />
+                      <span className="app-row-name">{def.name}</span>
+                      <span className="app-row-meta">{footprint(def, units)}</span>
+                      <span className="app-row-add" aria-hidden><Plus size={16} /></span>
+                    </button>
+                  ))}
+                </section>
+              );
+            })}
           </div>
         </>
       ) : (
@@ -183,7 +319,7 @@ export function LibraryPanel() {
                 : <span className="app-row-name" onDoubleClick={() => setRenaming(def.id)}>{def.name}</span>}
               <span className="app-row-meta">{footprint(def, units)}</span>
               <span className="app-row-actions">
-                <button className="btn ghost app-small icon" title={noRoomHint ?? 'Add to the room'} aria-label={`Place ${def.name}`} disabled={!hasRoom} data-testid="my-item-place" onClick={() => s().placeItem(def.id)}><Plus size={15} /></button>
+                <button className="btn ghost app-small icon" title={noRoomHint ?? 'Add to the room'} aria-label={`Place ${def.name}`} disabled={!hasRoom} data-testid="my-item-place" onClick={() => place(def)}><Plus size={15} /></button>
                 <button className="btn ghost app-small icon" title="Edit" aria-label={`Edit ${def.name}`} data-testid="my-item-edit" onClick={() => s().setUI({ dialog: 'item-creator', editingDefId: def.id })}><SlidersHorizontal size={13} /></button>
                 <button className="btn ghost app-small icon" title="Rename" aria-label={`Rename ${def.name}`} data-testid="my-item-rename" onClick={() => setRenaming(def.id)}><Pencil size={13} /></button>
                 <button className="btn ghost app-small icon danger" title="Delete" aria-label={`Delete ${def.name}`} data-testid="my-item-delete"
@@ -220,15 +356,17 @@ const FIXTURES: [OpeningKind, ReactNode, string][] = [
 ];
 const matches = (query: string, text: string) => text.toLowerCase().includes(query.trim().toLowerCase());
 
-function FixturesSection({ items, hasRoom }: { items: typeof FIXTURES; hasRoom: boolean }) {
+function FixturesSection({ items, hasRoom, forceOpen }: { items: typeof FIXTURES; hasRoom: boolean; forceOpen: boolean }) {
   const [open, setOpen] = useState(true);
   const ui = useStore((st) => st.ui);
+  const isOpen = forceOpen || open;
   return (
     <section className="app-fixtures" data-testid="fixtures-section">
-      <button className="app-heading app-lib-cat app-lib-toggle" aria-expanded={open} data-testid="fixtures-toggle" onClick={() => setOpen(!open)}>
-        Doors, windows &amp; fixtures<ChevronDown size={14} className="app-chevron" aria-hidden />
+      <button type="button" className="app-heading app-lib-cat app-lib-toggle" aria-expanded={isOpen} data-testid="fixtures-toggle" onClick={() => setOpen(!open)}>
+        <span>Doors, windows &amp; fixtures <span className="app-section-meta">({items.length})</span></span>
+        <ChevronDown size={14} className="app-chevron" aria-hidden />
       </button>
-      {open && items.map(([kind, icon, label]) => {
+      {isOpen && items.map(([kind, icon, label]) => {
         const active = ui.tool === 'place-opening' && ui.openingKind === kind;
         return (
           <button

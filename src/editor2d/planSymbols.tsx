@@ -99,7 +99,7 @@ export function OpeningSymbol({ o, room, k, selected, floor }: { o: Opening; roo
     const l1a = add(g.a, out, t / 3), l1b = add(g.b, out, t / 3), l2a = add(g.a, out, (2 * t) / 3), l2b = add(g.b, out, (2 * t) / 3);
     body = (
       <>
-        <polygon points={pts(gap)} fill="#ffffff" stroke={stroke} strokeWidth={sw} />
+        <polygon points={pts(gap)} fill="#243447" stroke={stroke} strokeWidth={sw} />
         <line x1={l1a.x} y1={l1a.y} x2={l1b.x} y2={l1b.y} stroke={stroke} strokeWidth={sw * 0.75} />
         <line x1={l2a.x} y1={l2a.y} x2={l2b.x} y2={l2b.y} stroke={stroke} strokeWidth={sw * 0.75} />
       </>
@@ -108,7 +108,7 @@ export function OpeningSymbol({ o, room, k, selected, floor }: { o: Opening; roo
     const c = add(g.center, g.normalIn, 4);
     body = (
       <g transform={`rotate(${g.angle} ${c.x} ${c.y})`}>
-        <rect x={c.x - o.width / 2} y={c.y - 4} width={o.width} height={8} rx={2} fill="#ffffff" stroke={stroke} strokeWidth={sw} />
+        <rect x={c.x - o.width / 2} y={c.y - 4} width={o.width} height={8} rx={2} fill="#1e2432" stroke={stroke} strokeWidth={sw} />
         <line x1={c.x - 1.5} y1={c.y - 2} x2={c.x - 1.5} y2={c.y + 2} stroke={stroke} strokeWidth={sw} />
         <line x1={c.x + 1.5} y1={c.y - 2} x2={c.x + 1.5} y2={c.y + 2} stroke={stroke} strokeWidth={sw} />
       </g>
@@ -123,7 +123,7 @@ export function OpeningSymbol({ o, room, k, selected, floor }: { o: Opening; roo
     }
     body = (
       <>
-        <polygon points={pts([g.a, g.b, add(g.b, g.normalIn, depth), add(g.a, g.normalIn, depth)])} fill="#f1f1ef" stroke={stroke} strokeWidth={sw} />
+        <polygon points={pts([g.a, g.b, add(g.b, g.normalIn, depth), add(g.a, g.normalIn, depth)])} fill="#1e2432" stroke={stroke} strokeWidth={sw} />
         {fins}
       </>
     );

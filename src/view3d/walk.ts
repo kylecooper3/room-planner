@@ -36,16 +36,21 @@ export function sharedWallCuts(rooms: Pick<Room, 'points' | 'wallThickness'>[]):
     const o = rooms[s.owner.room], other = rooms[s.other.room];
     const p = wallOutline(o.points, o.wallThickness), a = p[s.owner.wall], b = p[(s.owner.wall + 1) % p.length];
     const L = Math.hypot(b.x - a.x, b.y - a.y) || 1, dir = { x: (b.x - a.x) / L, y: (b.y - a.y) / L };
-    // The stretch runs along the owner's outer face (= the other room's wall line), `from`..`to` measured along the owner's wall.
-    const ia = o.points[s.owner.wall], at = (t: number) => ({ x: ia.x + dir.x * t, y: ia.y + dir.y * t });
-    const off = { x: a.x - ia.x, y: a.y - ia.y }, n = { x: -dir.y, y: dir.x };
-    const shift = off.x * n.x + off.y * n.y; // owner inner line → outer face, across the wall
-    const m = at((s.from + s.to) / 2);
-    out[s.owner.room].shared.add(s.owner.wall);
+    const n = { x: -dir.y, y: dir.x };
+    // Project other's inner wall onto owner's mitered outer face (a→b) so chamfered/angled shared walls cover the full mitered span.
     const op = other.points, oa = op[s.other.wall], ob = op[(s.other.wall + 1) % op.length];
-    if (s.to - s.from >= Math.hypot(ob.x - oa.x, ob.y - oa.y) - 0.5) out[s.other.room].full.add(s.other.wall);
+    const otherL = Math.hypot(ob.x - oa.x, ob.y - oa.y);
+    const t1 = (oa.x - a.x) * dir.x + (oa.y - a.y) * dir.y;
+    const t2 = (ob.x - a.x) * dir.x + (ob.y - a.y) * dir.y;
+    const lo = Math.max(0, Math.min(t1, t2)), hi = Math.min(L, Math.max(t1, t2));
+    const span = hi - lo;
+    if (span <= 0) continue;
+    out[s.owner.room].shared.add(s.owner.wall);
+    const isFull = span >= otherL - 0.5;
+    if (isFull) out[s.other.room].full.add(s.other.wall);
+    const mid = (lo + hi) / 2;
     out[s.other.room].cuts.push({
-      center: { x: m.x + n.x * shift, y: m.y + n.y * shift }, dir, n, halfW: (s.to - s.from) / 2,
+      center: { x: a.x + dir.x * mid, y: a.y + dir.y * mid }, dir, n, halfW: span / 2 + (isFull ? 0.5 : 0),
       halfD: other.wallThickness + 1, bottom: 0, top: Infinity,
     });
   }

@@ -210,12 +210,19 @@ function Window({ o, w, t }: { o: Opening; w: WallInfo; t: number }) {
   const width = u1 - u0, h = o.height, zc = -w.side * t / 2, f = 5, d = (t + 2) * M;
   if (width <= 2 * f || h <= 2 * f) return null;
   const cu = (u0 + u1) / 2, cy = o.sill + h / 2;
+  const sillU0 = Math.max(0, u0 - 3), sillU1 = Math.min(w.length, u1 + 3);
+  const sillW = sillU1 - sillU0, sillCu = (sillU0 + sillU1) / 2;
+  const sillH = 2.6, sillD = t + 6, sillZ = zc + w.side * 2;
   return (
     <>
       <Box size={[width * M, f * M, d]} pos={[cu * M, (o.sill + f / 2) * M, zc * M]} color={FRAME_COLOR} />
       <Box size={[width * M, f * M, d]} pos={[cu * M, (o.sill + h - f / 2) * M, zc * M]} color={FRAME_COLOR} />
       <Box size={[f * M, (h - 2 * f) * M, d]} pos={[(u0 + f / 2) * M, cy * M, zc * M]} color={FRAME_COLOR} />
       <Box size={[f * M, (h - 2 * f) * M, d]} pos={[(u1 - f / 2) * M, cy * M, zc * M]} color={FRAME_COLOR} />
+      {/* Interior protruding sill ledge */}
+      <Box size={[sillW * M, sillH * M, sillD * M]} pos={[sillCu * M, o.sill * M, sillZ * M]} color={FRAME_COLOR} />
+      {/* Vertical center mullion on wide windows */}
+      {width >= 100 && <Box size={[3 * M, (h - 2 * f) * M, 3.5 * M]} pos={[cu * M, cy * M, zc * M]} color={FRAME_COLOR} />}
       <Box size={[(width - 2 * f) * M, (h - 2 * f) * M, 1 * M]} pos={[cu * M, cy * M, zc * M]} color="#cfe0e8" surface="glass" />
     </>
   );

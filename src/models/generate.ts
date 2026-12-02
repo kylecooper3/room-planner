@@ -16,8 +16,8 @@ const HANDLE = sel('handleStyle', 'Handles', ['knob', 'bar', 'none']);
 /** Style parameters per category (drives the editor UI). */
 export const STYLE_SCHEMA: StyleSchema = {
   sofa: [ARM, LEG, LEG_H, n('cushionCount', 'Cushions', 3, 1, 4, 1), n('backHeight', 'Back height', 0.5, 0.3, 0.65, 0.05), ROUND],
-  armchair: [ARM, LEG, LEG_H, ROUND],
-  chair: [sel('backStyle', 'Back', ['solid', 'slatted', 'none']), b('arms', 'Arms', false), sel('base', 'Base', ['legs', 'swivel']),
+  armchair: [ARM, LEG, LEG_H, b('back', 'Backrest', true), ROUND],
+  chair: [sel('backStyle', 'Back', ['solid', 'slatted', 'none']), b('arms', 'Arms', false), sel('base', 'Base', ['legs', 'swivel', 'stool']),
     n('seatHeight', 'Seat height', 0.5, 0.3, 0.7, 0.05)],
   bed: [sel('headboardStyle', 'Headboard', ['panel', 'slatted', 'tufted', 'none']), n('headboardHeight', 'Headboard height', 0.45, 0.2, 0.65, 0.05),
     b('footboard', 'Footboard', false), n('legHeight', 'Leg height (cm)', 8, 0, 40, 1), n('pillowCount', 'Pillows', 2, 1, 4, 1), b('blanket', 'Blanket', true)],
@@ -31,8 +31,8 @@ export const STYLE_SCHEMA: StyleSchema = {
   rug: [sel('shape', 'Shape', ['rect', 'round']), b('border', 'Border', true)],
   plant: [sel('potShape', 'Pot', ['cylinder', 'tapered', 'square'], 'tapered'), sel('foliage', 'Foliage', ['bushy', 'tall', 'leafy'])],
   tv: [sel('mount', 'Mount', ['stand', 'media-unit'])],
-  kitchen: [sel('kind', 'Unit', ['counter', 'sink', 'stove', 'fridge'])],
-  bathroom: [sel('kind', 'Fixture', ['bathtub', 'toilet', 'vanity'])],
+  kitchen: [sel('kind', 'Unit', ['counter', 'sink', 'stove', 'fridge', 'dishwasher', 'island'])],
+  bathroom: [sel('kind', 'Fixture', ['bathtub', 'toilet', 'vanity', 'shower'])],
   laundry: [sel('kind', 'Appliance', ['washer', 'dryer'])],
   box: [n('roundness', 'Roundness', 0.15, 0, 1, 0.05)],
 };
